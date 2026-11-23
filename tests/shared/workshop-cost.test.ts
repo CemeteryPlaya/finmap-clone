@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batchMaterials, materialCost, overheadOf, packCost, priceForMargin, roundDiv, saleOf, shares, SHARE_KEYS, targetError, taxOf, totalCost, wageOf } from '../../src/shared/workshop/cost';
+import { batchMaterials, materialCost, recipeQty, overheadOf, packCost, priceForMargin, roundDiv, saleOf, shares, SHARE_KEYS, targetError, taxOf, totalCost, wageOf } from '../../src/shared/workshop/cost';
 
 const T = 100; // тиынов в тенге
 const Q = 1000;
@@ -37,6 +37,12 @@ describe('себестоимость цеха (спецификация 2026-11-
     expect(batchMaterials(recipe, 3600, prices)).toEqual({ total: 46_512 * T, missing: [] });
     prices.delete(4);
     expect(batchMaterials(recipe, Q, prices)).toEqual({ total: (12_920 - 72) * T, missing: [4] });
+  });
+
+  it('материал в штуках — целыми, вверх: 30 яиц на мешок × 3,55 = 107', () => {
+    expect(recipeQty({ itemId: 1, qty: 30 * Q, whole: true }, 3550)).toBe(107 * Q);
+    expect(recipeQty({ itemId: 1, qty: 30 * Q, whole: true }, 3000)).toBe(90 * Q);
+    expect(recipeQty({ itemId: 1, qty: 550 }, 3550)).toBe(1953);
   });
 
   it('накладные суммой и процентом от цены; налог 1 %', () => {

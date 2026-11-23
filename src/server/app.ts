@@ -79,6 +79,8 @@ import { createStockTemplateService } from './modules/stock/import-template';
 import { createStockPostingsService } from './modules/stock/postings';
 import { registerStockRoutes } from './modules/stock/routes';
 import { createStockWarehousesService } from './modules/stock/warehouses';
+import { createWorkshopProducts } from './modules/workshop/products';
+import { registerWorkshopRoutes } from './modules/workshop/routes';
 import { createSplitPresetsService } from './modules/split-presets/service';
 import { registerCompaniesRoutes } from './modules/companies/routes';
 import { createCompaniesService } from './modules/companies/service';
@@ -220,10 +222,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     downloads,
   });
   const stockBalance = createStockBalanceService({ db, timezone: config.timezone, now });
+  const stockCatalog = createStockCatalogService({ db, audit, timezone: config.timezone, now });
   registerStockRoutes(app, {
     db,
     downloads,
-    catalog: createStockCatalogService({ db, audit, timezone: config.timezone, now }),
+    catalog: stockCatalog,
     warehouses: createStockWarehousesService({ db, audit, now }),
     docs: createStockDocsService({ db, audit, timezone: config.timezone, now }),
     balance: stockBalance,
@@ -232,6 +235,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     templates: createStockTemplateService({ db, timezone: config.timezone, now }),
     analytics: createStockAnalyticsService({ db, balance: stockBalance, timezone: config.timezone, now }),
   });
+  registerWorkshopRoutes(app, { db, products: createWorkshopProducts({ db, audit, catalog: stockCatalog, timezone: config.timezone, now }) });
   const senetConnections = createSenetConnections({ db, audit, config, secrets: (create) => loadSecrets(config, { create }), now });
   const senetPosting = createSenetPosting({ db, operations, audit, timezone: config.timezone, now });
   const senetSync = createSenetSync({ db, connections: senetConnections, files, timezone: config.timezone, now, secrets: () => loadSecrets(config), afterOffice: async (tx, officeId, until) => void (await senetPosting.postOffice(tx, officeId, until)) });

@@ -29,10 +29,14 @@ export function materialCost(qty: number, price: PriceOf | null): number {
 export interface RecipeLine {
   itemId: number;
   qty: number;
+  /** Материал в штуках или упаковках: на замес берётся целое, вверх. */
+  whole?: boolean;
 }
 
 /** Количество материала на замес: рецептура на мешок × мешки. */
-export const recipeQty = (line: RecipeLine, bases: number) => mulDiv(line.qty, bases, QTY_SCALE);
+export function recipeQty(line: RecipeLine, bases: number): number {
+  return line.whole ? Math.ceil((line.qty * bases) / QTY_SCALE / QTY_SCALE) * QTY_SCALE : mulDiv(line.qty, bases, QTY_SCALE);
+}
 
 /** Материалы замеса и какие из них без цены. */
 export function batchMaterials(recipe: readonly RecipeLine[], bases: number, prices: ReadonlyMap<number, PriceOf>): { total: number; missing: number[] } {

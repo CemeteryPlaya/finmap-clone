@@ -1,0 +1,122 @@
+import { z } from 'zod';
+import { isValidDate } from '../dates';
+import { QTY_MAX, STOCK_UNITS } from '../stock-qty';
+import { nameField } from '../text';
+import { targetError } from '../workshop/cost';
+import { paidAt } from './operations';
+import { STOCK_ITEM_NAME_MAX, STOCK_LINE_AMOUNT_MAX } from './stock';
+
+/** Тела запросов «Производства» (спецификация 2026-11-24-workshop): деньги — тиыны, количество и мешки — тысячные. */
+const id = z.number().int().positive();
+const money = z.number().int('Сумма — целое число').min(0, 'Не меньше нуля').max(STOCK_LINE_AMOUNT_MAX, 'Слишком большая сумма');
+const positiveQty = z.number().int('Неверное количество').min(1, 'Больше нуля').max(QTY_MAX, 'Слишком большое количество');
+const qty = z.number().int('Неверное количество').min(0, 'Не меньше нуля').max(QTY_MAX, 'Слишком большое количество');
+const bp = z.number().int('Неверный процент').min(0, 'Не меньше нуля').max(10_000, 'Не больше 100 %');
+const note = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Не длиннее ${max} символов`)
+    .nullable()
+    .transform((v) => v || null);
+const date = z.string().refine(isValidDate, 'Неверная дата');
+const version = z.number().int().min(1);
+
+/** Мешков в одном замесе — не больше 1000. */
+const bases = z.number().int('Неверное количество').min(1, 'Больше нуля').max(1_000_000, 'Слишком много');
+
+export const WORKSHOP_RECIPE_MAX = 50;
+
+export const workshopSettingsSchema = z.object({
+  kaspiAccountId: id.nullable(),
+  cashAccountId: id.nullable(),
+  incomeCategoryId: id.nullable(),
+  buyerId: id.nullable(),
+  taxBp: bp,
+});
+export type WorkshopSettingsInput = z.infer<typeof workshopSettingsSchema>;
+
+export const workshopMaterialSchema = z.object({
+  name: nameField(STOCK_ITEM_NAME_MAX),
+  unit: z.enum(STOCK_UNITS, { message: 'Выберите единицу' }),
+});
+
+const target = z
+  .object({ materials: z.number().int(), wage: z.number().int(), overhead: z.number().int(), tax: z.number().int(), margin: z.number().int() })
+  .superRefine((t, ctx) => {
+    const error = targetError(t);
+    if (error) ctx.addIssue({ code: 'custom', message: error });
+  });
+
+const product = z.object({
+  name: nameField(STOCK_ITEM_NAME_MAX),
+  packNote: note(60).default(null),
+  baseLabel: nameField(20).default('мешок'),
+  /** Пачек с мешка. */
+  normQty: positiveQty,
+  toleranceBp: bp.default(0),
+  /** Ставка за мешок. */
+  wage: money.default(0),
+  overhead: z
+    .object({ kind: z.enum(['percent', 'amount']), value: z.number().int().min(0, 'Не меньше нуля').max(STOCK_LINE_AMOUNT_MAX) })
+    .refine((o) => o.kind === 'amount' || o.value <= 10_000, 'Не больше 100 %')
+    .default({ kind: 'amount', value: 0 }),
+  /** Цена продажи пачки — с сегодняшней даты. */
+  price: money.default(0),
+  recipe: z
+    .array(z.object({ itemId: id, qty: positiveQty }))
+    .max(WORKSHOP_RECIPE_MAX, `Не больше ${WORKSHOP_RECIPE_MAX} материалов`)
+    .refine((lines) => new Set(lines.map((l) => l.itemId)).size === lines.length, 'Материал повторяется')
+    .default([]),
+  target: target.nullable().default(null),
+});
+export const workshopProductCreateSchema = product;
+export type WorkshopProductInput = z.infer<typeof workshopProductCreateSchema>;
+export const workshopProductUpdateSchema = product.extend({ version });
+
+export const workshopShiftCreateSchema = z.object({ labelDate: date.optional() });
+export const workshopShiftUpdateSchema = z.object({ version, labelDate: date });
+
+export const workshopBatchSchema = z.object({ productId: id, bases, at: paidAt.optional() });
+export const workshopOutputsSchema = z.object({
+  outputs: z
+    .array(z.object({ productId: id, packs: qty }))
+    .min(1, 'Укажите выход')
+    .max(200)
+    .refine((lines) => new Set(lines.map((l) => l.productId)).size === lines.length, 'Изделие повторяется'),
+});
+
+const moveLines = z
+  .array(z.object({ itemId: id, qty: positiveQty }))
+  .min(1, 'Добавьте хотя бы одну строку')
+  .max(100)
+  .refine((lines) => new Set(lines.map((l) => l.itemId)).size === lines.length, 'Изделие повторяется');
+
+export const WORKSHOP_PAYMENTS = ['kaspi', 'cash', 'later'] as const;
+export type WorkshopPayment = (typeof WORKSHOP_PAYMENTS)[number];
+export const WORKSHOP_PAYMENT_LABELS: Record<WorkshopPayment, string> = { kaspi: 'Kaspi', cash: 'Наличные', later: 'Оплатит позже' };
+export const WORKSHOP_RETURN_LABELS = { unsold: 'Не продано', defect: 'Брак' } as const;
+
+export const workshopMoveSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('release'), who: note(100).default(null), payment: z.enum(WORKSHOP_PAYMENTS, { message: 'Выберите оплату' }), lines: moveLines }),
+  z.object({ kind: z.literal('return'), productId: id, returnedQty: positiveQty, replacedQty: qty, reason: z.enum(['unsold', 'defect']), who: note(100).default(null) }),
+  z.object({ kind: z.literal('internal'), who: note(100).default(null), lines: moveLines }),
+]);
+export type WorkshopMoveInput = z.infer<typeof workshopMoveSchema>;
+
+export const workshopCloseSchema = z.object({
+  version,
+  counted: z.array(z.object({ productId: id, packs: qty })).max(200).default([]),
+});
+export const workshopVersionSchema = z.object({ version });
+export const workshopPaidSchema = z.object({ payment: z.enum(['kaspi', 'cash']) });
+
+export const workshopOrderSchema = z.object({ date, productId: id, packs: positiveQty, who: note(100).default(null) });
+export const workshopOrderQuerySchema = z.object({ date });
+
+export const workshopReportQuerySchema = z
+  .object({ shift: z.coerce.number().int().positive().optional(), from: date.optional(), to: date.optional() })
+  .refine((q) => q.shift !== undefined || (q.from !== undefined && q.to !== undefined), 'Укажите смену или период')
+  .refine((q) => q.from === undefined || q.to === undefined || q.from <= q.to, 'Начало периода позже конца');
+export type WorkshopReportQuery = z.infer<typeof workshopReportQuerySchema>;
+export const workshopShiftsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(30) });
