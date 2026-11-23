@@ -116,7 +116,7 @@
 
 ## 10. Данные
 
-Миграция 0021 / pg 0011: `workshop_settings`, `workshop_products`, `workshop_materials`, `workshop_recipe_lines`, `workshop_shifts`, `workshop_batches`, `workshop_outputs`, `workshop_moves`, `workshop_postings`, `workshop_orders`, колонка `company_access.role`. Таблицы склада без изменений: `source = 'workshop'` и новые причины — текст.
+Миграция 0021 / pg 0011: колонка `company_access.role`. Миграция 0022 / pg 0012: `workshop_settings`, `workshop_products`, `workshop_materials`, `workshop_recipe_lines`, `workshop_shifts`, `workshop_batches`, `workshop_outputs`, `workshop_moves`, `workshop_postings`, `workshop_orders`. Таблицы склада без изменений: `source = 'workshop'` и новые причины — текст.
 
 Изменения — одной транзакцией с документом склада и записью истории (`workshop_shift`, `workshop_product`, `workshop_order`). Смена и изделие — с `version`, устаревшая правка 409.
 
