@@ -4,6 +4,7 @@ import { deviationBp, labelDate, normOf, outOfTolerance } from '../../../shared/
 import type { StockUnit } from '../../../shared/stock-qty';
 import type { WorkshopPayment } from '../../../shared/schemas/workshop';
 import { todayInTimezone } from '../../../shared/dates';
+import type { BatchDto, MoveDto, PostingDto, ShiftDto, ShiftListItem, ShiftRowDto, ShortageDto } from '../../../shared/workshop/types';
 import type { Db, Executor } from '../../db/client';
 import { first } from '../../db/raw';
 import { operations, stockDocLines, stockItems, users, workshopBatches, workshopMoves, workshopOrders, workshopOutputs, workshopPostings, workshopProducts, workshopShifts } from '../../db/schema';
@@ -16,95 +17,12 @@ import { lastPrices } from './prices';
 import { overheadOfRow, requireProduct, salePrices } from './products';
 import { requireWorkshop, type Workshop } from './scope';
 
-export interface ShortageDto {
-  itemId: number;
-  name: string;
-  unit: StockUnit;
-  qty: number;
-}
 
-export interface BatchDto {
-  id: number;
-  productId: number;
-  bases: number;
-  at: string;
-  materials: number;
-  wage: number;
-  missingPrice: boolean;
-}
 
-export interface MoveDto {
-  id: number;
-  kind: 'release' | 'return' | 'internal';
-  at: string;
-  who: string | null;
-  payment: WorkshopPayment | null;
-  /** «Оплатит позже» оплачен: доход проведён и не удалён. */
-  paid: boolean;
-  productId: number | null;
-  returnedQty: number | null;
-  reason: string | null;
-  lines: { itemId: number; name: string; unit: StockUnit; qty: number; amount: number | null }[];
-  total: number;
-}
 
-/** Строка изделия в смене. Суммы — живые у открытой смены, зафиксированные у закрытой. */
-export interface ShiftRowDto {
-  productId: number;
-  name: string;
-  packNote: string | null;
-  baseLabel: string;
-  price: number;
-  ordered: number;
-  opening: number;
-  bases: number;
-  norm: number;
-  toleranceBp: number;
-  /** null — выход не записан. */
-  output: number | null;
-  deviationBp: number | null;
-  outOfTolerance: boolean;
-  released: number;
-  revenue: number;
-  internal: number;
-  returned: number;
-  replaced: number;
-  /** Остаток на конец смены (у открытой — сейчас). */
-  left: number;
-  /** Движения не из смены: перемещения, инвентаризации, ручные документы. */
-  other: number;
-  cost: CostTotals;
-}
 
-export interface PostingDto {
-  operationId: number;
-  moveId: number | null;
-  payment: 'kaspi' | 'cash';
-  amount: number;
-  /** Операция удалена в журнале. */
-  deleted: boolean;
-}
 
-export interface ShiftListItem {
-  id: number;
-  labelDate: string;
-  openedAt: string;
-  closedAt: string | null;
-}
 
-export interface ShiftDto extends ShiftListItem {
-  projectId: number;
-  openedByName: string;
-  closedByName: string | null;
-  version: number;
-  rows: ShiftRowDto[];
-  batches: BatchDto[];
-  moves: MoveDto[];
-  postings: PostingDto[];
-  totals: CostTotals & { revenue: number; unpaid: number };
-  /** Последняя смена цеха: её можно открыть заново. */
-  last: boolean;
-}
 
 export interface WorkshopShiftsService {
   list(companyId: number, projectId: number, limit: number): Promise<ShiftListItem[]>;

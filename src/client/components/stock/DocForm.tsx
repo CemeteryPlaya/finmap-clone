@@ -11,7 +11,8 @@ import { createFromForm } from '../../lib/operation-create';
 import { shownPaidTime } from '../../lib/operation-form';
 import { counterpartyOptions } from '../../lib/operation-options';
 import { useCounterparties, type Company, type Counterparty } from '../../lib/queries';
-import { useMeta } from '../../lib/query';
+import { queryClient, useMeta } from '../../lib/query';
+import { itemsForWarehouse } from '../../lib/stock-view';
 import {
   buildDocBody,
   docSubmitLabel,
@@ -343,10 +344,19 @@ function DocEditor(p: {
     }
   };
 
+  /** Склад цеха: материалы и изделия «Производства», новый товар — материал (спецификация 2026-11-24-workshop). */
+  const ofWorkshop = p.warehouses.find((w) => w.id === draft.warehouseId)?.workshop === true;
+  const createMaterial = async (name: string): Promise<Pick<StockItem, 'id' | 'unit' | 'prices'>> => {
+    const { material } = await api<{ material: { itemId: number; unit: StockItem['unit'] } }>(`/companies/${p.company.id}/workshops/materials`, { method: 'POST', body: { name, unit: 'kg' } });
+    await queryClient.invalidateQueries({ queryKey: ['workshop', p.company.id] });
+    return { id: material.itemId, unit: material.unit, prices: [] };
+  };
   const createItem = async (name: string, key: number): Promise<boolean> => {
     setFormError(null);
     try {
-      const created = (await api<{ item: StockItem }>(`/companies/${p.company.id}/stock/items`, { method: 'POST', body: { name, unit: 'pcs' } })).item;
+      const created = ofWorkshop
+        ? await createMaterial(name)
+        : (await api<{ item: StockItem }>(`/companies/${p.company.id}/stock/items`, { method: 'POST', body: { name, unit: 'pcs' } })).item;
       await invalidateStock(p.company.id);
       setLine(key, (l) => setLineItem(l, created.id, { id: created.id, unit: created.unit, prices: created.prices }, type, docDay, p.company.baseCurrency), 'itemId');
       return true;
@@ -375,7 +385,7 @@ function DocEditor(p: {
   const firstEmptyKey = draft.lines.find((l) => l.itemId === null)?.key;
   const usedItems = new Set(doc?.lines.map((l) => l.itemId) ?? []);
   const itemOptions = (selected: number | null) =>
-    p.items
+    itemsForWarehouse(p.items, ofWorkshop, usedItems, type === 'receipt' ? 'material' : undefined)
       // комплект — только в продаже (решение 5 плана Склад-2)
       .filter((i) => (!i.archivedAt || i.id === selected || usedItems.has(i.id)) && (!i.isCombo || type === 'sale' || i.id === selected))
       .map((i) => ({ id: i.id, label: i.name, suffix: i.isCombo ? 'комплект' : UNIT_LABELS[i.unit] }));

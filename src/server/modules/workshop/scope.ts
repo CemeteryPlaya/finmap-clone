@@ -1,18 +1,12 @@
 import { and, asc, eq } from 'drizzle-orm';
+import type { Workshop } from '../../../shared/workshop/types';
 import { WORKSHOP_TEMPLATE } from '../../../templates/workshop';
 import type { Executor } from '../../db/client';
 import { projects, stockItems, stockWarehouses, workshopMaterials, workshopProducts, workshopSettings } from '../../db/schema';
 import { AppError } from '../../errors';
 import { requireCompany } from '../companies/guard';
 
-/** Цех — проект с шаблоном «Производственный цех» и своим складом (спецификация 2026-11-24-workshop, §4). */
-export interface Workshop {
-  projectId: number;
-  name: string;
-  archivedAt: string | null;
-  warehouseId: number;
-  settings: typeof workshopSettings.$inferSelect;
-}
+export type { Workshop } from '../../../shared/workshop/types';
 
 function select(ex: Executor, companyId: number) {
   return ex

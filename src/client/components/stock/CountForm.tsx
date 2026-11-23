@@ -9,7 +9,7 @@ import { useMeta } from '../../lib/query';
 import { invalidateStock, useStockItems, useStockWarehouses, type DocImpact, type StockDoc, type StockItem, type StockWarehouse } from '../../lib/stock';
 import { countBody, countDiff, countDirty, countDraftFromDoc, countSnapshot, countSummaryText, newCountLine, type CountLineDraft } from '../../lib/stock-count';
 import { impactText } from '../../lib/stock-doc-form';
-import { qtyWithUnit } from '../../lib/stock-view';
+import { qtyWithUnit, itemsForWarehouse } from '../../lib/stock-view';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Field } from '../Field';
 import { Modal } from '../Modal';
@@ -194,7 +194,8 @@ function CountEditor(p: {
   const used = new Set(lines.map((l) => l.itemId));
   // долг «Нет партии» в учёт не входит: его закрывает поступление задним числом, а не инвентаризация
   const debtOf = new Map(p.doc.lines.map((l) => [l.itemId, l.deficit ?? 0]));
-  const addable = p.items.filter((i) => !i.isCombo && !i.archivedAt && !used.has(i.id));
+  const ofWorkshop = p.warehouses.find((w) => w.id === p.doc.warehouseId)?.workshop === true;
+  const addable = itemsForWarehouse(p.items, ofWorkshop).filter((i) => !i.isCombo && !i.archivedAt && !used.has(i.id));
 
   const failed = (e: unknown) => {
     // сервер нумерует строки так же, как окно; поле факта у сервера — countedQty

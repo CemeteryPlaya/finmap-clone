@@ -3,6 +3,7 @@ import { recipeQty } from '../../../shared/workshop/cost';
 import { basesFor } from '../../../shared/workshop/shift';
 import type { StockUnit } from '../../../shared/stock-qty';
 import { isWholeUnit } from '../../../shared/stock-qty';
+import type { OrderDto, OrderPlan } from '../../../shared/workshop/types';
 import type { Db, Executor } from '../../db/client';
 import { first } from '../../db/raw';
 import { stockItems, workshopOrders } from '../../db/schema';
@@ -13,20 +14,7 @@ import { balanceNow } from './core';
 import { requireProduct, type WorkshopProductsService } from './products';
 import { requireWorkshop } from './scope';
 
-export interface OrderDto {
-  id: number;
-  date: string;
-  productId: number;
-  name: string;
-  packs: number;
-  who: string | null;
-}
 
-export interface OrderPlan {
-  products: { productId: number; name: string; baseLabel: string; ordered: number; /** Остаток на полке сейчас. */ left: number; /** Мешков по норме на недостающее; нормы нет — null. */ bases: number | null }[];
-  /** Чего не хватит на эти мешки. */
-  shortage: { itemId: number; name: string; unit: StockUnit; need: number; have: number }[];
-}
 
 type Input = { date: string; productId: number; packs: number; who: string | null };
 

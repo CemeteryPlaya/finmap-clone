@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { formatDateRu, todayInTimezone } from '../../../shared/dates';
 import type { WorkshopMoveInput } from '../../../shared/schemas/workshop';
 import { saleOf } from '../../../shared/workshop/cost';
+import type { ShiftDto } from '../../../shared/workshop/types';
 import type { Db, Executor } from '../../db/client';
 import { first, one } from '../../db/raw';
 import { accounts, categories, counterparties, operations, workshopMoves, workshopOutputs, workshopPostings, workshopProducts, workshopShifts } from '../../db/schema';
@@ -13,7 +14,7 @@ import type { StockDocsService } from '../stock/docs';
 import { assertOnHand, balanceNow, batchesOf, outputsOf, requireOpenShift, requireShift, sourceRef, sumBatches, type ShiftRow } from './core';
 import { requireProduct, salePrices } from './products';
 import { requireWorkshop, type Workshop } from './scope';
-import { productCost, type ShiftDto, type WorkshopShiftsService } from './shifts';
+import { productCost, type WorkshopShiftsService } from './shifts';
 
 type Payment = 'kaspi' | 'cash';
 const PAYMENT_NAME: Record<Payment, string> = { kaspi: 'Kaspi', cash: 'наличных' };

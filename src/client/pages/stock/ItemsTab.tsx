@@ -10,7 +10,7 @@ import { Pending, StaleNotice } from '../../components/QueryState';
 import { btnPrimary, btnSecondary, inputClass, noticeClass } from '../../components/ui';
 import { useMeta } from '../../lib/query';
 import { useStockGroups, useStockItems, type StockItem } from '../../lib/stock';
-import { filterItems, itemSections } from '../../lib/stock-view';
+import { filterItems, itemSections, itemsForWarehouse } from '../../lib/stock-view';
 import { useEditedItem, type EditingId } from '../../lib/use-edited';
 import type { StockOutletContext } from '../StockPage';
 
@@ -31,7 +31,9 @@ export function ItemsTab() {
   const edited = useEditedItem(items.data, editing);
 
   if (!items.data || !groups.data) return <Pending queries={[items, groups]} />;
-  const sections = itemSections(filterItems(items.data, groups.data, query), groups.data);
+  // материалы и изделия цехов — в «Производстве»
+  const own = itemsForWarehouse(items.data, false);
+  const sections = itemSections(filterItems(own, groups.data, query), groups.data);
   const money = (minor: number) => formatMoney(minor, company.baseCurrency, MONEY_SCREEN);
 
   return (
@@ -51,7 +53,7 @@ export function ItemsTab() {
           </>
         )}
       </div>
-      {items.data.length === 0 ? (
+      {own.length === 0 ? (
         <p className="text-muted">Товаров пока нет. Добавьте первый — например, «Кола 0,5».</p>
       ) : sections.length === 0 ? (
         <p className="text-muted">Ничего не найдено.</p>

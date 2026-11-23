@@ -2,16 +2,18 @@ import { and, asc, eq } from 'drizzle-orm';
 import { cleanName } from '../../../shared/text';
 import type { Db } from '../../db/client';
 import { first } from '../../db/raw';
-import { projects, stockWarehouses } from '../../db/schema';
+import { projects, stockWarehouses, workshopSettings } from '../../db/schema';
 import { AppError } from '../../errors';
 import { changedFields, mutate } from '../audit/mutate';
 import type { AuditService } from '../audit/service';
 import { requireCompany } from '../companies/guard';
 
 export type StockWarehouseRow = typeof stockWarehouses.$inferSelect;
+/** `workshop` — склад цеха (спецификация 2026-11-24-workshop); у остальных поля нет. */
+export type StockWarehouseListItem = StockWarehouseRow & { workshop?: true };
 
 export interface StockWarehousesService {
-  list(companyId: number): Promise<StockWarehouseRow[]>;
+  list(companyId: number): Promise<StockWarehouseListItem[]>;
   /** Склад проекта: у проекта не больше одного. */
   create(companyId: number, input: { projectId: number; name: string }, userId: number): Promise<StockWarehouseRow>;
   rename(companyId: number, id: number, name: string, userId: number): Promise<StockWarehouseRow>;
@@ -45,7 +47,13 @@ export function createStockWarehousesService(d: { db: Db; audit: AuditService; n
   const svc: StockWarehousesService = {
     async list(companyId) {
       await requireCompany(db, companyId);
-      return db.select().from(stockWarehouses).where(eq(stockWarehouses.companyId, companyId)).orderBy(asc(stockWarehouses.id));
+      const rows = await db
+        .select({ row: stockWarehouses, workshop: workshopSettings.projectId })
+        .from(stockWarehouses)
+        .leftJoin(workshopSettings, eq(workshopSettings.projectId, stockWarehouses.projectId))
+        .where(eq(stockWarehouses.companyId, companyId))
+        .orderBy(asc(stockWarehouses.id));
+      return rows.map(({ row, workshop }) => (workshop === null ? row : { ...row, workshop: true as const }));
     },
 
     require(companyId, id) {

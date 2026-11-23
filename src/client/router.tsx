@@ -23,6 +23,13 @@ import { BalanceTab } from './pages/stock/BalanceTab';
 import { DocsTab } from './pages/stock/DocsTab';
 import { AnalyticsTab as StockAnalyticsTab } from './pages/stock/AnalyticsTab';
 import { ItemsTab } from './pages/stock/ItemsTab';
+import { WorkshopBalanceTab } from './pages/workshop/BalanceTab';
+import { OrdersTab } from './pages/workshop/OrdersTab';
+import { ProductsTab } from './pages/workshop/ProductsTab';
+import { PurchasesTab } from './pages/workshop/PurchasesTab';
+import { ReportsTab } from './pages/workshop/ReportsTab';
+import { ShiftTab } from './pages/workshop/ShiftTab';
+import { WorkshopIndex, WorkshopPage } from './pages/workshop/WorkshopPage';
 import { CompaniesSettings } from './pages/settings/CompaniesSettings';
 import { ProjectsSettings } from './pages/settings/ProjectsSettings';
 import { AccountsSettings } from './pages/settings/AccountsSettings';
@@ -84,6 +91,21 @@ export const router = createBrowserRouter([
               { path: 'items', element: <ItemsTab /> },
               { path: 'analytics', element: <StockAnalyticsTab /> },
               { path: '*', element: <StockIndex /> },
+            ],
+          },
+          {
+            // «Производство» (спецификация 2026-11-24-workshop, §8)
+            path: 'workshop',
+            element: <WorkshopPage />,
+            children: [
+              { index: true, element: <WorkshopIndex /> },
+              { path: 'shift', element: <ShiftTab /> },
+              { path: 'orders', element: <OrdersTab /> },
+              { path: 'balance', element: <WorkshopBalanceTab /> },
+              { path: 'purchases', element: <PurchasesTab /> },
+              { path: 'products', element: <ProductsTab /> },
+              { path: 'reports', element: <ReportsTab /> },
+              { path: '*', element: <WorkshopIndex /> },
             ],
           },
           {

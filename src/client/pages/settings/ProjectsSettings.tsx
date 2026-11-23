@@ -121,6 +121,8 @@ function ProjectEditor(props: {
       queryClient.invalidateQueries({ queryKey: ['projects', props.companyId] }),
       queryClient.invalidateQueries({ queryKey: ['accounts', props.companyId] }),
       queryClient.invalidateQueries({ queryKey: ['categories', props.companyId] }),
+      queryClient.invalidateQueries({ queryKey: ['workshop', props.companyId] }),
+      queryClient.invalidateQueries({ queryKey: ['stock', props.companyId] }),
     ]);
   const create = useMutation<unknown, ApiError, ProjectFormValues>({
     mutationFn: (v) => api(base, { method: 'POST', body: { name: v.name, templateKey: v.templateKey, templateParams: v.templateParams } }),

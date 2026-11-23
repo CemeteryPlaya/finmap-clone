@@ -12,6 +12,8 @@ import { useSenetConnections } from '../lib/senet';
 import { senetTabVisible } from '../lib/senet-reconcile';
 import { NewOperationButtons, OperationFormHost } from '../components/operation/OperationFormHost';
 import { mainCardClass } from '../components/ui';
+import { useStockWarehouses } from '../lib/stock';
+import { showStockTab, useWorkshops } from '../lib/workshop';
 import { savePreference, useCompanies, usePreferences, type Company } from '../lib/queries';
 
 export interface CompanyOutletContext {
@@ -50,6 +52,10 @@ export function CompanyLayout() {
 /** Оболочка компании: хуки Senet нужны уже известной компании. */
 function CompanyShell({ company, companies: list, inSettings }: { company: Company; companies: Company[]; inSettings: boolean }) {
   const senet = useSenetConnections(company.id);
+  const workshops = useWorkshops(company.id);
+  // склады нужны только компании с цехом: остальным «Склад» виден всегда
+  const hasWorkshops = (workshops.data?.length ?? 0) > 0;
+  const warehouses = useStockWarehouses(company.id, hasWorkshops);
 
   return (
     <OperationFormHost company={company}>
@@ -85,9 +91,16 @@ function CompanyShell({ company, companies: list, inSettings }: { company: Compa
                         Аналитика
                       </NavLink>
                     )}
-                    <NavLink to={`/c/${company.id}/stock`} className={tab}>
-                      Склад
-                    </NavLink>
+                    {hasWorkshops && (
+                      <NavLink to={`/c/${company.id}/workshop`} className={tab}>
+                        Производство
+                      </NavLink>
+                    )}
+                    {showStockTab(warehouses.data, workshops.data) && (
+                      <NavLink to={`/c/${company.id}/stock`} className={tab}>
+                        Склад
+                      </NavLink>
+                    )}
                   </nav>
                   <AccessBanner companyId={company.id} />
                   <Outlet context={{ company } satisfies CompanyOutletContext} />

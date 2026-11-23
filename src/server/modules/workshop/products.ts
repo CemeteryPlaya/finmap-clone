@@ -5,6 +5,7 @@ import { isWholeUnit, type StockUnit } from '../../../shared/stock-qty';
 import { priceAt } from '../../../shared/stock-price';
 import { batchMaterials, materialCost, overheadOf, packCost, shares, taxOf, wageOf, type Overhead, type PackCost, type RecipeLine, type Shares } from '../../../shared/workshop/cost';
 import { QTY_SCALE } from '../../../shared/stock-qty';
+import type { LastPrice, MaterialDto, PriceRow, ProductDto } from '../../../shared/workshop/types';
 import type { Db, Executor } from '../../db/client';
 import { first } from '../../db/raw';
 import { accounts, categories, companies, counterparties, stockItemPrices, stockItems, workshopMaterials, workshopProducts, workshopRecipeLines, workshopSettings } from '../../db/schema';
@@ -13,50 +14,11 @@ import { changedFields, mutate } from '../audit/mutate';
 import type { AuditService } from '../audit/service';
 import { requireCompany } from '../companies/guard';
 import type { StockCatalogService } from '../stock/catalog';
-import { lastPrices, priceHistory, type LastPrice, type PriceRow } from './prices';
+import { lastPrices, priceHistory } from './prices';
 import { requireWorkshop } from './scope';
 
-export interface MaterialDto {
-  itemId: number;
-  name: string;
-  unit: StockUnit;
-  archivedAt: string | null;
-  /** Последний закуп; не было — null. */
-  last: LastPrice | null;
-}
 
-export interface RecipeLineDto extends RecipeLine {
-  name: string;
-  unit: StockUnit;
-  archivedAt: string | null;
-  last: LastPrice | null;
-  /** На мешок по последней цене. */
-  cost: number;
-}
 
-export interface ProductDto {
-  itemId: number;
-  name: string;
-  archivedAt: string | null;
-  packNote: string | null;
-  baseLabel: string;
-  normQty: number;
-  toleranceBp: number;
-  wage: number;
-  overhead: Overhead;
-  /** Цена продажи сегодня. */
-  price: number;
-  target: Shares | null;
-  version: number;
-  recipe: RecipeLineDto[];
-  /** Материалы на мешок по последним ценам. */
-  materials: number;
-  /** Материалы рецептуры без единого закупа. */
-  missing: number[];
-  /** Плановая пачка: мешок по рецептуре и норме выхода. */
-  plan: PackCost | null;
-  shares: Shares | null;
-}
 
 type ProductRow = typeof workshopProducts.$inferSelect;
 

@@ -6,70 +6,25 @@ import type { WorkshopReportQuery } from '../../../shared/schemas/workshop';
 import { formatQty, QTY_SCALE, type StockUnit } from '../../../shared/stock-qty';
 import { materialCost, packCost, roundDiv, saleOf, shares, totalCost, type CostTotals, type PackCost, type Shares } from '../../../shared/workshop/cost';
 import { deviationBp, outOfTolerance } from '../../../shared/workshop/shift';
+import type { ProductDto, ReportProduct, ShiftDto, WorkshopBalance, WorkshopReport } from '../../../shared/workshop/types';
 import type { Db, Executor } from '../../db/client';
 import { first, rows } from '../../db/raw';
 import { companies, workshopOutputs, workshopShifts } from '../../db/schema';
 import { exportFileName } from '../../http/export-name';
 import { buildXlsx, type XlsxCell } from '../../http/xlsx';
 import { balanceNow, requireShift } from './core';
-import type { LastPrice } from './prices';
-import type { ProductDto, WorkshopProductsService } from './products';
+import type { WorkshopProductsService } from './products';
 import { requireWorkshop, type Workshop } from './scope';
-import type { ShiftDto, WorkshopShiftsService } from './shifts';
+import type { WorkshopShiftsService } from './shifts';
 
 const ZERO: CostTotals = { materials: 0, wage: 0, overhead: 0, tax: 0 };
 const add = (a: CostTotals, b: CostTotals): CostTotals => ({ materials: a.materials + b.materials, wage: a.wage + b.wage, overhead: a.overhead + b.overhead, tax: a.tax + b.tax });
 /** Полная себестоимость остатка — без налога: он возникает с продажи (§8). */
 const withoutTax = (t: CostTotals) => totalCost(t) - t.tax;
 
-export interface ReportProduct {
-  productId: number;
-  name: string;
-  packNote: string | null;
-  baseLabel: string;
-  bases: number;
-  packs: number;
-  norm: number;
-  deviationBp: number | null;
-  outOfTolerance: boolean;
-  cost: CostTotals;
-  /** Факт на пачку; выпуска не было — null. */
-  pack: PackCost | null;
-  shares: Shares | null;
-  /** План на пачку по рецептуре сейчас. */
-  plan: PackCost | null;
-  target: Shares | null;
-  released: number;
-  revenue: number;
-  replaced: number;
-  internal: number;
-}
 
-export interface WorkshopReport {
-  shifts: { id: number; labelDate: string; closedAt: string | null }[];
-  baked: CostTotals & { total: number; packs: number };
-  sold: { revenue: number; packs: number; kaspi: number; cash: number; later: number; /** Налог с продаж Kaspi (§5). */ tax: number };
-  returns: { returned: number; replaced: number; cost: number };
-  internal: { packs: number; cost: number };
-  products: ReportProduct[];
-  stock: BalanceTotals;
-}
 
-export interface BalanceTotals {
-  /** Материалы по закупу (партии). */
-  materials: number;
-  packs: number;
-  /** Продукция по полной себестоимости без налога. */
-  products: number;
-  /** Продукция по цене продажи. */
-  productsSale: number;
-}
 
-export interface WorkshopBalance {
-  materials: { itemId: number; name: string; unit: StockUnit; qty: number; last: LastPrice | null; /** Сколько заплачено за остаток. */ value: number; /** Остаток по последней цене. */ lastValue: number }[];
-  products: { itemId: number; name: string; packNote: string | null; packs: number; price: number; /** Полная себестоимость без налога. */ full: number; sale: number }[];
-  totals: BalanceTotals;
-}
 
 export interface WorkshopReportsService {
   report(companyId: number, projectId: number, q: WorkshopReportQuery): Promise<WorkshopReport>;

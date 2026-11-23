@@ -30,6 +30,14 @@ export function effectiveWarehouse(fromUrl: number | null, warehouses: readonly 
   return fromUrl ?? (warehouses.find((w) => !w.archivedAt) ?? warehouses[0])?.id ?? null;
 }
 
+/**
+ * Товары для склада (спецификация 2026-11-24-workshop, §11): клубному складу материалы и изделия цехов не предлагаются,
+ * складу цеха — только они (`only` — только материалы или изделия); уже выбранные (`keep`) остаются.
+ */
+export function itemsForWarehouse<I extends Pick<StockItem, 'id' | 'workshop'>>(items: readonly I[], ofWorkshop: boolean, keep: ReadonlySet<number> = new Set(), only?: 'material' | 'product'): I[] {
+  return items.filter((i) => keep.has(i.id) || (ofWorkshop ? i.workshop !== undefined && (!only || i.workshop === only) : i.workshop === undefined));
+}
+
 /** Адрес подвкладки с отбором склада: `/c/1/stock/balance?warehouse=3`. */
 export function stockHref(companyId: number, tab: string, warehouse: number | null): string {
   return `/c/${companyId}/stock/${tab}${warehouse === null ? '' : `?warehouse=${warehouse}`}`;

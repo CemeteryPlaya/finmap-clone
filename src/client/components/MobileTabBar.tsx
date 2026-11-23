@@ -7,6 +7,8 @@ import { journalBackHref, readLastJournal } from '../lib/last-journal';
 import { useIsMobile } from '../lib/media';
 import type { Company } from '../lib/queries';
 import { useIsAdmin } from '../lib/query';
+import { useStockWarehouses } from '../lib/stock';
+import { showStockTab, useWorkshops } from '../lib/workshop';
 import { HistoryPanel } from './HistoryDrawer';
 import { useOpenImport } from './import/ImportPanel';
 import { Popover } from './Popover';
@@ -38,6 +40,11 @@ export function MobileTabBar({ company }: { company: Company }) {
   // в архивную компанию импорт запрещён (§1.2 спецификации импорта): пункта нет. Панель — в раскладке компании
   const openImport = useOpenImport();
   const isAdmin = useIsAdmin();
+  // цех: «Производство» — отдельной вкладкой, ночью до неё один тап (спецификация 2026-11-24-workshop, §8)
+  const workshops = useWorkshops(company.id);
+  const hasWorkshops = (workshops.data?.length ?? 0) > 0;
+  const warehouses = useStockWarehouses(company.id, hasWorkshops);
+  const workshop = `/c/${company.id}/workshop`;
   const location = useLocation();
   const onJournal = useMatch('/c/:companyId/log') !== null;
   const inSettings = useMatch('/c/:companyId/settings/*') !== null;
@@ -64,11 +71,16 @@ export function MobileTabBar({ company }: { company: Company }) {
         aria-label="Разделы"
         data-tab-bar=""
         // высота панели — h-14 (tabClass) + safe-area: тот же запас снизу у mainCardClass (ui.ts) и UndoToast; менять вместе
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-2 border-t border-field bg-card pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-ink shadow-[0_-4px_16px_rgb(0_0_0/0.08)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid auto-cols-fr grid-flow-col border-t border-field bg-card pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-ink shadow-[0_-4px_16px_rgb(0_0_0/0.08)] md:hidden"
       >
         <NavLink to={journal} onClick={go(journal)} className={tabClass}>
           Журнал
         </NavLink>
+        {hasWorkshops && (
+          <NavLink to={workshop} onClick={go(workshop)} className={tabClass}>
+            Производство
+          </NavLink>
+        )}
         <Popover key={mobile ? 'phone' : 'wide'} label="Ещё" align="right" buttonClassName={inSettings || inStock || inAnalytics || inSenet ? `${tabBase} ${currentClass}` : tabClass} panelClassName="w-60">
           {(close) => (
             <ul className="flex flex-col">
@@ -86,11 +98,13 @@ export function MobileTabBar({ company }: { company: Company }) {
                   </Link>
                 </li>
               )}
-              <li>
-                <Link to={stock} onClick={go(stock, close)} className={itemClass}>
-                  Склад
-                </Link>
-              </li>
+              {showStockTab(warehouses.data, workshops.data) && (
+                <li>
+                  <Link to={stock} onClick={go(stock, close)} className={itemClass}>
+                    Склад
+                  </Link>
+                </li>
+              )}
               {isAdmin && (
                 <li>
                   <Link to={users} onClick={go(users, close)} className={itemClass}>

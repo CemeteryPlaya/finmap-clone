@@ -50,6 +50,8 @@ export interface StockWarehouse {
   receiptsSource: 'manual' | 'senet';
   createdAt: string;
   archivedAt: string | null;
+  /** Склад цеха; у остальных поля нет. */
+  workshop?: true;
 }
 
 export interface StockDocLine {

@@ -28,6 +28,10 @@ export const ENTITY_LABELS: Record<string, string> = {
   indicator_part: 'Финансовый показатель',
   analytics_settings: 'Настройки аналитики',
   senet_guest_link: 'Связь гостей',
+  workshop_shift: 'Смена цеха',
+  workshop_product: 'Изделие',
+  workshop_order: 'Заявка',
+  workshop_settings: 'Настройки цеха',
 };
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -43,6 +47,7 @@ export const ACTION_LABELS: Record<string, string> = {
   password_change: 'Смена пароля',
   reset: 'Возврат по умолчанию',
   undo: 'Отмена',
+  post: 'Проведение',
 };
 
 /** Сущности ленты компании (для фильтра). */
@@ -66,6 +71,10 @@ export const COMPANY_ENTITIES = [
   'indicator_part',
   'analytics_settings',
   'senet_guest_link',
+  'workshop_shift',
+  'workshop_product',
+  'workshop_order',
+  'workshop_settings',
 ] as const;
 
 /** Сущности общей ленты экземпляра (записи без компании): пользователи и ручные курсы. */
