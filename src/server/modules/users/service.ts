@@ -35,7 +35,7 @@ export interface UsersService {
   list(): Promise<UserRow[]>;
   get(id: number): Promise<UserRow | null>;
   /** Имя, сброс пароля, отключение/включение, доступ. Сброс и отключение завершают все сессии пользователя. */
-  update(id: number, input: { name?: string; password?: string; disabled?: boolean; isAdmin?: boolean; companyIds?: number[] }, actorId: number): Promise<UserRow>;
+  update(id: number, input: { name?: string; password?: string; disabled?: boolean; isAdmin?: boolean; companyIds?: number[]; companyIdsWas?: number[] }, actorId: number): Promise<UserRow>;
   /** Смена своего пароля: проверка текущего; сессии, кроме keepSessionId, завершаются. */
   changeOwnPassword(id: number, currentPassword: string, newPassword: string, keepSessionId: number | null): Promise<void>;
   /** Сброс пароля из консоли (npm run user:passwd): все сессии пользователя завершаются. */
@@ -177,6 +177,9 @@ export function createUsersService(db: Db, audit: AuditService, now: () => Date 
         }
         if (input.companyIds !== undefined) {
           const was = await accessOf(tx, id);
+          if (input.companyIdsWas && was.map((c) => c.id).join() !== [...input.companyIdsWas].sort((a, b) => a - b).join()) {
+            throw new AppError(409, 'VERSION_CONFLICT', 'Доступ пользователя только что изменили — откройте окно заново');
+          }
           const next = await replaceAccess(tx, id, input.companyIds);
           if (was.map((c) => c.id).join() !== next.map((c) => c.id).join()) {
             diff.before.companies = was.map((c) => c.name);

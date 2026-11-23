@@ -57,6 +57,21 @@ describe('доступ пользователей к компаниям', () => 
     expect(await userDiffs()).toEqual([{ before: { companies: ['А'] }, after: { companies: ['Б'] } }]);
   });
 
+  it('доступ изменили, пока окно было открыто — 409, снятое не возвращается; правка имени доступ не трогает', async () => {
+    h = await createApi();
+    const [a, b] = [await h.company('А'), await h.company('Б')];
+    const k = await add({ companyIds: [a, b] });
+    await h.req('PATCH', `/api/v1/users/${k.id}`, { companyIds: [b] }); // другой администратор снял «А»
+    const stale = await h.req('PATCH', `/api/v1/users/${k.id}`, { name: 'Новое', companyIds: [a], companyIdsWas: [a, b] });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe('VERSION_CONFLICT');
+    const row = async () => ((await h.req('GET', '/api/v1/users')).json().users as { name: string; companyIds: number[] }[])[1]!;
+    expect(await row()).toMatchObject({ name: 'Кассир', companyIds: [b] });
+    expect((await h.req('PATCH', `/api/v1/users/${k.id}`, { name: 'Новое' })).statusCode).toBe(200);
+    expect(await row()).toMatchObject({ name: 'Новое', companyIds: [b] });
+    expect((await h.req('PATCH', `/api/v1/users/${k.id}`, { companyIds: [a, b], companyIdsWas: [b] })).statusCode).toBe(200);
+  });
+
   it('неизвестная компания — ошибка поля, прежний доступ не тронут', async () => {
     h = await createApi();
     const a = await h.company('А');

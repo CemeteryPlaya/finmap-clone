@@ -25,6 +25,8 @@ export const userUpdateSchema = z.object({
   password: password.optional(),
   disabled: z.boolean().optional(),
   ...access,
+  /** Что было открыто, когда администратор начал правку: доступ изменили за это время — 409. */
+  companyIdsWas: access.companyIds,
 });
 
 /** Своё имя в «Профиле»: остальное о пользователе меняет администратор. */

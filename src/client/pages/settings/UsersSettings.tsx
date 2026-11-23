@@ -11,6 +11,7 @@ import { queryClient, useMe } from '../../lib/query';
 import { useCompanies, useUsers, type AppUser, type Company } from '../../lib/queries';
 import { SHARED_NOTE } from '../../lib/settings-sections';
 import { useEditedItem, useHeldWhile, type EditingId } from '../../lib/use-edited';
+import { accessPatch, sameAccess, type Access, type AccessPatch } from '../../lib/user-access';
 
 const invalidateUsers = () =>
   Promise.all([queryClient.invalidateQueries({ queryKey: ['users'] }), queryClient.invalidateQueries({ queryKey: ['me'] })]);
@@ -74,17 +75,10 @@ export function UsersSettings() {
   );
 }
 
-interface Patch {
+interface Patch extends AccessPatch {
   name?: string;
   password?: string;
   disabled?: boolean;
-  isAdmin?: boolean;
-  companyIds?: number[];
-}
-
-interface Access {
-  isAdmin: boolean;
-  companyIds: number[];
 }
 
 /** Доступ: «Администратор» или галочки компаний (архивные — с пометкой). */
@@ -119,8 +113,6 @@ function AccessFields({ companies, value, onChange, error }: { companies: Compan
     </fieldset>
   );
 }
-
-const sameAccess = (a: Access, b: Access) => a.isAdmin === b.isAdmin && [...a.companyIds].sort().join() === [...b.companyIds].sort().join();
 
 function NewUserForm({ companies, onDone }: { companies: Company[]; onDone: () => void }) {
   const [access, setAccess] = useState<Access>({ isAdmin: false, companyIds: [] });
@@ -171,9 +163,13 @@ function NewUserForm({ companies, onDone }: { companies: Company[]; onDone: () =
   );
 }
 
+const accessOfUser = (u: AppUser | null): Access => ({ isAdmin: u?.isAdmin ?? false, companyIds: u?.companyIds ?? [] });
+
 function UserEditor({ companies, user: fresh, gone, meId, onDone }: { companies: Company[]; user: AppUser | null; gone: boolean; meId: number; onDone: () => void }) {
   const [name, setName] = useState(fresh?.name ?? '');
-  const [access, setAccess] = useState<Access>({ isAdmin: fresh?.isAdmin ?? false, companyIds: fresh?.companyIds ?? [] });
+  // base — доступ, с которого начали правку: отправляется только изменённое относительно него
+  const [base, setBase] = useState<Access>(() => accessOfUser(fresh));
+  const [access, setAccess] = useState<Access>(base);
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDisable, setConfirmDisable] = useState(false);
@@ -202,10 +198,16 @@ function UserEditor({ companies, user: fresh, gone, meId, onDone }: { companies:
 
   if ((gone && !patch.isPending) || !user) return <p className="text-muted">Пользователь не найден.</p>;
   const isMe = user.id === meId;
+  // доступ изменили в другом месте, а здесь его не трогали — показываем новый
+  const now = accessOfUser(fresh);
+  if (fresh && !patch.isPending && !sameAccess(now, base) && sameAccess(access, base)) {
+    setBase(now);
+    setAccess(now);
+  }
   const changes: Patch = {
     ...(name.trim() !== user.name ? { name } : {}),
     // у себя доступ не меняется: права администратора с себя снять нельзя
-    ...(isMe || sameAccess(access, user) ? {} : access),
+    ...(isMe ? {} : accessPatch(base, access)),
   };
   return (
     <div className="grid gap-6">
