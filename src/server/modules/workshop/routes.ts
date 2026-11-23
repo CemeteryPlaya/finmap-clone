@@ -4,10 +4,13 @@ import {
   workshopCloseSchema,
   workshopMaterialSchema,
   workshopMoveSchema,
+  workshopOrderQuerySchema,
+  workshopOrderSchema,
   workshopOutputsSchema,
   workshopPaidSchema,
   workshopProductCreateSchema,
   workshopProductUpdateSchema,
+  workshopReportQuerySchema,
   workshopSettingsSchema,
   workshopShiftCreateSchema,
   workshopShiftsQuerySchema,
@@ -15,9 +18,12 @@ import {
   workshopVersionSchema,
 } from '../../../shared/schemas/workshop';
 import type { Db } from '../../db/client';
+import { inlineDownloads, sendFile, type Downloads } from '../../http/download';
 import { parseId } from '../../http/params';
 import type { WorkshopCloseService } from './close';
+import type { WorkshopOrdersService } from './orders';
 import type { WorkshopProductsService } from './products';
+import type { WorkshopReportsService } from './reports';
 import { listWorkshops } from './scope';
 import type { WorkshopShiftsService } from './shifts';
 
@@ -27,13 +33,14 @@ type W = { Params: { cid: string; wid: string } };
 type P = { Params: { cid: string; wid: string; pid: string } };
 type S = { Params: { cid: string; wid: string; sid: string } };
 type B = { Params: { cid: string; wid: string; sid: string; bid: string } };
+type O = { Params: { cid: string; wid: string; oid: string } };
 type M = { Params: { cid: string; wid: string; sid: string; mid: string } };
 
 const BASE = '/api/v1/companies/:cid/workshops';
 
 /** «Производство» (спецификация 2026-11-24-workshop). Доступ к компании решает политика маршрутов. */
-export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; products: WorkshopProductsService; shifts: WorkshopShiftsService; closing: WorkshopCloseService }): void {
-  const { db, products, shifts, closing } = deps;
+export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; products: WorkshopProductsService; shifts: WorkshopShiftsService; closing: WorkshopCloseService; reports: WorkshopReportsService; orders: WorkshopOrdersService; downloads?: Downloads }): void {
+  const { db, products, shifts, closing, reports, orders } = deps;
   const at = (p: { cid: string; wid: string; sid: string }) => [parseId(p.cid), parseId(p.wid), parseId(p.sid)] as const;
 
   app.get<C>(BASE, async (req) => ({ workshops: await listWorkshops(db, parseId(req.params.cid)) }));
@@ -94,4 +101,27 @@ export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; pro
 
   app.post<S>(`${BASE}/:wid/shifts/:sid/close`, async (req) => ({ shift: await closing.close(...at(req.params), workshopCloseSchema.parse(req.body), req.user!.id) }));
   app.post<S>(`${BASE}/:wid/shifts/:sid/reopen`, async (req) => ({ shift: await closing.reopen(...at(req.params), workshopVersionSchema.parse(req.body), req.user!.id) }));
+
+  // ---- отчёты и остатки: видны и без «Аналитики» (§9)
+  app.get<W>(`${BASE}/:wid/report`, async (req) => reports.report(parseId(req.params.cid), parseId(req.params.wid), workshopReportQuerySchema.parse(req.query)));
+  app.get<W>(`${BASE}/:wid/report.xlsx`, async (req, reply) =>
+    sendFile(reply, await reports.exportXlsx(parseId(req.params.cid), parseId(req.params.wid), workshopReportQuerySchema.parse(req.query)), deps.downloads ?? inlineDownloads),
+  );
+  app.get<W>(`${BASE}/:wid/balance`, async (req) => reports.balance(parseId(req.params.cid), parseId(req.params.wid)));
+
+  // ---- заявки
+  app.get<W>(`${BASE}/:wid/orders`, async (req) => {
+    const { date } = workshopOrderQuerySchema.parse(req.query);
+    const ids = [parseId(req.params.cid), parseId(req.params.wid)] as const;
+    return { orders: await orders.list(...ids, date), plan: await orders.plan(...ids, date) };
+  });
+  app.post<W>(`${BASE}/:wid/orders`, async (req, reply) =>
+    reply.status(201).send({ orders: await orders.create(parseId(req.params.cid), parseId(req.params.wid), workshopOrderSchema.parse(req.body), req.user!.id) }),
+  );
+  app.patch<O>(`${BASE}/:wid/orders/:oid`, async (req) => ({
+    orders: await orders.update(parseId(req.params.cid), parseId(req.params.wid), parseId(req.params.oid), workshopOrderSchema.parse(req.body), req.user!.id),
+  }));
+  app.delete<O>(`${BASE}/:wid/orders/:oid`, async (req) => ({
+    orders: await orders.remove(parseId(req.params.cid), parseId(req.params.wid), parseId(req.params.oid), req.user!.id),
+  }));
 }
