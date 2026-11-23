@@ -29,6 +29,12 @@ export interface WorkshopWorld {
   get(url: string): Promise<any>;
   /** Закуп: строки [материал, количество (тысячные), сумма (тиыны)]. */
   buy(at: string, lines: [number, number, number][], warehouse?: number): Promise<any>;
+  /** Перевести часы. */
+  clock(at: string): void;
+  /** Смена лепёшечного цеха: открыть и вернуть её адрес. */
+  openShift(): Promise<{ id: number; url: string }>;
+  shift(url: string): Promise<any>;
+  row(url: string, productId: number): Promise<any>;
 }
 
 export const breadBody = (w: Pick<WorkshopWorld, 'flour' | 'yeast' | 'oil' | 'salt'>) => ({
@@ -49,7 +55,9 @@ export const breadBody = (w: Pick<WorkshopWorld, 'flour' | 'yeast' | 'oil' | 'sa
 
 /** Пекарня: два цеха, материалы с закупом 20.11, два изделия лепёшечного цеха (числа — как в макете). */
 export async function workshopWorld(now = NOW): Promise<WorkshopWorld> {
-  const h = await createApi(now);
+  let t = now;
+  const h = await createApi(() => new Date(t));
+  await h.t.q("UPDATE sessions SET remember = true, expires_at = '2099-01-01T00:00:00.000Z'"); // часы переводятся на сутки вперёд
   const cid = await h.company('Пекарня');
   const base = `/api/v1/companies/${cid}`;
   const post = async (url: string, body: unknown) => {
@@ -81,7 +89,6 @@ export async function workshopWorld(now = NOW): Promise<WorkshopWorld> {
     [m.salt, 50 * Q, 4_500 * T],
   ]);
   const bread = (await post(`${ws}/${pid}/products`, breadBody(m))).product.itemId as number;
-  // 63,409… кг муки не бывает: 13 950 ₸ на мешок набираем мукой и маслом
   const patyr = (
     await post(`${ws}/${pid}/products`, {
       name: 'Патыр',
@@ -92,9 +99,19 @@ export async function workshopWorld(now = NOW): Promise<WorkshopWorld> {
       price: 600 * T,
       recipe: [
         { itemId: m.flour, qty: 60 * Q },
-        { itemId: m.oil, qty: 962 },
+        { itemId: m.oil, qty: 500 },
+        { itemId: m.yeast, qty: 200 },
       ],
     })
   ).product.itemId as number;
-  return { h, cid, pid, pid2, wh, wh2, base, ws, stock, ...m, bread, patyr, post, get, buy };
+  const openShift = async () => {
+    const id = (await post(`${ws}/${pid}/shifts`, {})).shift.id as number;
+    return { id, url: `${ws}/${pid}/shifts/${id}` };
+  };
+  const shift = async (url: string) => (await get(url)).shift;
+  const row = async (url: string, productId: number) => (await shift(url)).rows.find((r: any) => r.productId === productId);
+  const clock = (at: string) => {
+    t = at;
+  };
+  return { clock, openShift, shift, row, h, cid, pid, pid2, wh, wh2, base, ws, stock, ...m, bread, patyr, post, get, buy };
 }

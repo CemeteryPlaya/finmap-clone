@@ -79,8 +79,10 @@ import { createStockTemplateService } from './modules/stock/import-template';
 import { createStockPostingsService } from './modules/stock/postings';
 import { registerStockRoutes } from './modules/stock/routes';
 import { createStockWarehousesService } from './modules/stock/warehouses';
+import { createWorkshopClose } from './modules/workshop/close';
 import { createWorkshopProducts } from './modules/workshop/products';
 import { registerWorkshopRoutes } from './modules/workshop/routes';
+import { createWorkshopShifts } from './modules/workshop/shifts';
 import { createSplitPresetsService } from './modules/split-presets/service';
 import { registerCompaniesRoutes } from './modules/companies/routes';
 import { createCompaniesService } from './modules/companies/service';
@@ -222,20 +224,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     downloads,
   });
   const stockBalance = createStockBalanceService({ db, timezone: config.timezone, now });
+  const stockDocs = createStockDocsService({ db, audit, timezone: config.timezone, now });
   const stockCatalog = createStockCatalogService({ db, audit, timezone: config.timezone, now });
   registerStockRoutes(app, {
     db,
     downloads,
     catalog: stockCatalog,
     warehouses: createStockWarehousesService({ db, audit, now }),
-    docs: createStockDocsService({ db, audit, timezone: config.timezone, now }),
+    docs: stockDocs,
     balance: stockBalance,
     postings: createStockPostingsService({ db, audit, operations }),
     imports: createStockImportService({ db, audit, timezone: config.timezone, now }),
     templates: createStockTemplateService({ db, timezone: config.timezone, now }),
     analytics: createStockAnalyticsService({ db, balance: stockBalance, timezone: config.timezone, now }),
   });
-  registerWorkshopRoutes(app, { db, products: createWorkshopProducts({ db, audit, catalog: stockCatalog, timezone: config.timezone, now }) });
+  const workshopShifts = createWorkshopShifts({ db, audit, docs: stockDocs, timezone: config.timezone, now });
+  registerWorkshopRoutes(app, {
+    db,
+    products: createWorkshopProducts({ db, audit, catalog: stockCatalog, timezone: config.timezone, now }),
+    shifts: workshopShifts,
+    closing: createWorkshopClose({ db, audit, docs: stockDocs, operations, shifts: workshopShifts, timezone: config.timezone, now }),
+  });
   const senetConnections = createSenetConnections({ db, audit, config, secrets: (create) => loadSecrets(config, { create }), now });
   const senetPosting = createSenetPosting({ db, operations, audit, timezone: config.timezone, now });
   const senetSync = createSenetSync({ db, connections: senetConnections, files, timezone: config.timezone, now, secrets: () => loadSecrets(config), afterOffice: async (tx, officeId, until) => void (await senetPosting.postOffice(tx, officeId, until)) });
