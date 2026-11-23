@@ -9,6 +9,7 @@ const t = toPgTables({
   auditUndo: sqlite.auditUndo,
   currencies: sqlite.currencies,
   companies: sqlite.companies,
+  companyAccess: sqlite.companyAccess,
   projects: sqlite.projects,
   accounts: sqlite.accounts,
   categories: sqlite.categories,
@@ -66,6 +67,7 @@ export const auditLog = t.auditLog;
 export const auditUndo = t.auditUndo;
 export const currencies = t.currencies;
 export const companies = t.companies;
+export const companyAccess = t.companyAccess;
 export const projects = t.projects;
 export const accounts = t.accounts;
 export const categories = t.categories;

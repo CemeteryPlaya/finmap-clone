@@ -83,6 +83,7 @@ import { createSplitPresetsService } from './modules/split-presets/service';
 import { registerCompaniesRoutes } from './modules/companies/routes';
 import { createCompaniesService } from './modules/companies/service';
 import { registerUsersRoutes } from './modules/users/routes';
+import { createCompanyAccess } from './modules/users/access';
 import { createUsersService } from './modules/users/service';
 import { registerPreferencesRoutes } from './modules/preferences/routes';
 import { registerUploadsRoutes } from './modules/uploads/routes';
@@ -166,7 +167,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const sessions = createSessionsService(db, users, now);
   const limiter = new LoginLimiter();
 
-  registerAuth(app, { sessions });
+  const access = createCompanyAccess(db);
+  registerAuth(app, { sessions, access });
 
   app.get('/api/v1/health', async () => ({ ok: true }));
   // файлы: на Vercel браузер грузит их прямо в Blob (Р11) — тело запроса функции не больше 4,5 МБ
@@ -183,7 +185,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const categories = createCategoriesService({ db, audit, references, now });
   const accounts = createAccountsService({ db, audit, references, balances, timezone: config.timezone, now });
   const companies = createCompaniesService({ db, audit, categories, accounts, now });
-  registerCompaniesRoutes(app, { companies });
+  registerCompaniesRoutes(app, { companies, access });
   registerAuditRoutes(app, { audit, companies });
   const projects = createProjectsService({ db, audit, companies, categories, accounts, references, timezone: config.timezone, now });
   registerTemplatesRoutes(app);
@@ -240,7 +242,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('senet', { sync: senetSync, review: senetReview, cleanup: () => cleanupSenetRaw(db, files, now()) });
   registerSavedFiltersRoutes(app, { savedFilters: createSavedFiltersService({ db, now }) });
   registerAttachmentsRoutes(app, { attachments: createAttachmentsService({ db, audit, files, now }), files, stored: uploads === 'blob' });
-  registerBalancesRoutes(app, { companies, ledger: balances, rates, timezone: config.timezone, now });
+  registerBalancesRoutes(app, { companies, access, ledger: balances, rates, timezone: config.timezone, now });
   registerImportsRoutes(app, {
     imports: createImportsService({
       db,

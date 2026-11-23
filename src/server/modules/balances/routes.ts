@@ -5,6 +5,7 @@ import { convertMinor } from '../../../shared/decimal';
 import { AppError } from '../../errors';
 import { parseId } from '../../http/params';
 import type { CompaniesService, CompanyRow } from '../companies/service';
+import type { CompanyAccess } from '../users/access';
 import type { RatesService } from '../rates/service';
 import type { LedgerBalances } from './service';
 
@@ -17,7 +18,7 @@ export interface CompanyTotal {
 
 export function registerBalancesRoutes(
   app: FastifyInstance,
-  deps: { companies: CompaniesService; ledger: LedgerBalances; rates: RatesService; timezone: string; now?: () => Date },
+  deps: { companies: CompaniesService; access: CompanyAccess; ledger: LedgerBalances; rates: RatesService; timezone: string; now?: () => Date },
 ): void {
   const now = deps.now ?? (() => new Date());
 
@@ -45,10 +46,11 @@ export function registerBalancesRoutes(
     return { currency: company.baseCurrency, amount, unavailable: [...unavailable].sort() };
   }
 
-  app.get('/api/v1/companies/summary', async () => {
+  app.get('/api/v1/companies/summary', async (req) => {
+    const open = req.user!.isAdmin ? null : await deps.access.companyIds(req.user!.id);
     const companies: { id: number; name: string; total: CompanyTotal }[] = [];
     for (const c of await deps.companies.list()) {
-      if (!c.archivedAt) companies.push({ id: c.id, name: c.name, total: await total(c) });
+      if (!c.archivedAt && (!open || open.has(c.id))) companies.push({ id: c.id, name: c.name, total: await total(c) });
     }
     return { companies };
   });

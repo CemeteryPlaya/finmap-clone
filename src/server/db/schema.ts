@@ -14,6 +14,7 @@ export let auditLog = sqlite.auditLog;
 export let auditUndo = sqlite.auditUndo;
 export let currencies = sqlite.currencies;
 export let companies = sqlite.companies;
+export let companyAccess = sqlite.companyAccess;
 export let projects = sqlite.projects;
 export let accounts = sqlite.accounts;
 export let categories = sqlite.categories;
@@ -71,6 +72,7 @@ export const sqliteTables = {
   auditUndo: sqlite.auditUndo,
   currencies: sqlite.currencies,
   companies: sqlite.companies,
+  companyAccess: sqlite.companyAccess,
   projects: sqlite.projects,
   accounts: sqlite.accounts,
   categories: sqlite.categories,
@@ -129,6 +131,7 @@ export const pgTables = {
   auditUndo: pg.auditUndo,
   currencies: pg.currencies,
   companies: pg.companies,
+  companyAccess: pg.companyAccess,
   projects: pg.projects,
   accounts: pg.accounts,
   categories: pg.categories,
@@ -194,6 +197,7 @@ export function bindSchema(dialect: Dialect): void {
   auditUndo = pg.auditUndo as unknown as typeof sqlite.auditUndo;
   currencies = pg.currencies as unknown as typeof sqlite.currencies;
   companies = pg.companies as unknown as typeof sqlite.companies;
+  companyAccess = pg.companyAccess as unknown as typeof sqlite.companyAccess;
   projects = pg.projects as unknown as typeof sqlite.projects;
   accounts = pg.accounts as unknown as typeof sqlite.accounts;
   categories = pg.categories as unknown as typeof sqlite.categories;

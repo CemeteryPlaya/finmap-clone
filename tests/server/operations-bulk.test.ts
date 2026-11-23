@@ -115,7 +115,7 @@ describe('массовые действия: POST /companies/:cid/operations/bul
     w = await opsWorld();
     const x = await op({});
     const y = await op({});
-    await seedUser(w.h.t, 'buh', 'buh-password-1');
+    await seedUser(w.h.t, 'buh', 'buh-password-1', [w.cid]);
     const cookie = await loginAs(w.h.t, 'buh', 'buh-password-1');
     expect((await w.h.t.app.inject({ method: 'DELETE', url: `${w.ops}/${x}`, headers: { ...ORIGIN_HEADERS, cookie } })).statusCode).toBe(200);
 

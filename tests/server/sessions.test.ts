@@ -25,7 +25,7 @@ describe('sessions', () => {
     const row = (await t.db.select().from(sessions))[0]!;
     expect(row.tokenHash).not.toBe(s.token);
     expect(row.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(await svc.touch(s.token)).toEqual({ id: s.id, user: { id: u.id, login: 'admin', name: 'В' }, renewed: null });
+    expect(await svc.touch(s.token)).toEqual({ id: s.id, user: { id: u.id, login: 'admin', name: 'В', isAdmin: true }, renewed: null });
     expect(await svc.touch('неизвестный')).toBeNull();
   });
 

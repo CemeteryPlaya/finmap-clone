@@ -8,6 +8,8 @@ export const users = sqliteTable('users', {
   passwordHash: text('password_hash').notNull(),
   createdAt: text('created_at').notNull(),
   disabledAt: text('disabled_at'),
+  /** Администратор: все компании, пользователи, бэкап (спецификация 2026-11-23-company-access). */
+  isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
 });
 
 export const sessions = sqliteTable(
@@ -71,6 +73,20 @@ export const companies = sqliteTable('companies', {
   createdAt: text('created_at').notNull(),
   archivedAt: text('archived_at'),
 });
+
+/** Компании, открытые пользователю (у администратора — все, без строк здесь). */
+export const companyAccess = sqliteTable(
+  'company_access',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    companyId: integer('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.companyId] }), index('company_access_company_idx').on(t.companyId)],
+);
 
 export const projects = sqliteTable(
   'projects',

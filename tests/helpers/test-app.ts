@@ -62,8 +62,9 @@ export async function createTestApp(
   };
 }
 
-export async function seedUser(t: TestApp, login = 'admin', password = 'correct-horse-1'): Promise<AuthUser> {
-  return createUsersService(t.db, createAuditService(t.db)).create({ login, name: 'Тест', password }, null);
+/** Первый пользователь теста — администратор; остальным открыты только `companyIds`. */
+export async function seedUser(t: TestApp, login = 'admin', password = 'correct-horse-1', companyIds: number[] = []): Promise<AuthUser> {
+  return createUsersService(t.db, createAuditService(t.db)).create({ login, name: 'Тест', password, companyIds }, null);
 }
 
 export async function loginAs(t: TestApp, login = 'admin', password = 'correct-horse-1'): Promise<string> {

@@ -23,7 +23,7 @@ describe('users', () => {
   it('создаёт пользователя, хранит argon2id-хэш и пишет историю', async () => {
     const { svc, audit } = await setup();
     const u = await svc.create({ login: ' Admin ', name: 'Владелец', password: 'correct-horse-1' }, null);
-    expect(u).toEqual({ id: u.id, login: 'admin', name: 'Владелец' });
+    expect(u).toEqual({ id: u.id, login: 'admin', name: 'Владелец', isAdmin: true });
     const row = (await t.db.select().from(users))[0]!;
     expect(row.passwordHash.startsWith('$argon2id$')).toBe(true);
     expect((await audit.list({ companyId: null }))[0]).toMatchObject({ entity: 'user', action: 'create', diff: { login: 'admin', name: 'Владелец' } });

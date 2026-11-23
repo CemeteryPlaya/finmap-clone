@@ -54,6 +54,8 @@ export interface AuditRow {
 export interface AuditService {
   /** ex — транзакция изменения: запись истории откатится вместе с ним. Результат — id записи. */
   record(entry: AuditEntry, ex?: Executor): Promise<number>;
+  /** Пользователи с записями в истории компании — по имени. */
+  actors(companyId: number): Promise<{ id: number; name: string }[]>;
   list(q: { companyId: number | null; limit?: number; beforeId?: number; userId?: number; entity?: string }): Promise<AuditRow[]>;
 }
 
@@ -100,6 +102,14 @@ export function createAuditService(db: Db, now: () => Date = () => new Date()): 
         })
         .returning({ id: auditLog.id });
       return row!.id;
+    },
+    async actors(companyId) {
+      const rows = await db
+        .selectDistinct({ id: users.id, name: users.name })
+        .from(auditLog)
+        .innerJoin(users, eq(users.id, auditLog.userId))
+        .where(eq(auditLog.companyId, companyId));
+      return rows.sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.id - b.id);
     },
     async list({ companyId, limit = 50, beforeId, userId, entity }) {
       const conds: SQL[] = [companyId === null ? isNull(auditLog.companyId) : eq(auditLog.companyId, companyId)];

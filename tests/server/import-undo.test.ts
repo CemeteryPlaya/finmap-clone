@@ -547,6 +547,7 @@ describe('POST …/imports/:id/undo — отмена (§7.3 спецификац
     // запись «import delete» — последняя запись отмены: к ней удалены операции, справочники, счёт и возвращена «Касса»
     const audit: AuditService = {
       list: (q) => real.list(q),
+      actors: (id) => real.actors(id),
       record(entry, ex) {
         if (entry.entity === 'import') throw new Error('сбой истории');
         const id = real.record(entry, ex);

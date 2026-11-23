@@ -44,7 +44,7 @@ describe('сохранённые фильтры журнала (§4.4, §6)', ()
   it('только свои: другой пользователь не видит чужой фильтр и получает 404 при правке и удалении', async () => {
     w = await opsWorld();
     const mine = (await w.post(url(), { name: 'Мой', filter: {} })).savedFilter.id as number;
-    await seedUser(w.h.t, 'buh', 'buh-password-1');
+    await seedUser(w.h.t, 'buh', 'buh-password-1', [w.cid]);
     const cookie = await loginAs(w.h.t, 'buh', 'buh-password-1');
     const as = (method: 'GET' | 'PATCH' | 'DELETE', path: string, payload?: object) =>
       w.h.t.app.inject({ method, url: path, headers: { ...ORIGIN_HEADERS, cookie }, ...(payload ? { payload } : {}) });

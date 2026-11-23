@@ -25,5 +25,12 @@ export function registerAuditRoutes(app: FastifyInstance, deps: { audit: AuditSe
     return page(cid, req.query);
   });
 
+  /** Кто действовал в компании — для фильтра истории: полный список пользователей виден только администратору. */
+  app.get<{ Params: { cid: string } }>('/api/v1/companies/:cid/audit/users', async (req) => {
+    const cid = parseId(req.params.cid);
+    await deps.companies.require(cid);
+    return { users: await deps.audit.actors(cid) };
+  });
+
   app.get('/api/v1/audit/system', async (req) => page(null, req.query));
 }

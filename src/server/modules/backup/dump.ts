@@ -5,6 +5,7 @@ import type { Db } from '../../db/client';
 import { exec, one } from '../../db/raw';
 import { boundTables, currentDialect, sqliteTables } from '../../db/schema';
 import { withTx } from '../../db/tx';
+import { backfillAccess } from '../users/access';
 
 /**
  * Вся база в один JSON.gz и обратно (план 2026-10-20-vercel-postgres, задачи 16 и 17): бэкап Postgres на Vercel
@@ -131,6 +132,8 @@ export async function restoreDatabase(db: Db, data: Buffer, opts: { force?: bool
         await exec(tx, sql`SELECT setval(pg_get_serial_sequence(${`"${p.name}"`}, 'id'), COALESCE((SELECT MAX(id) FROM ${sql.identifier(p.name)}), 0) + 1, false)`);
       }
     }
+    // выгрузка снята до доступа к компаниям: без этого после загрузки не было бы ни одного администратора
+    if (!dump.tables.companyAccess) await backfillAccess(tx);
     return { tables: plan.length, rows: total };
   });
 }

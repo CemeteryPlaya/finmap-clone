@@ -110,7 +110,7 @@ async function expectPromisedBalances(cards: ImportPreviewAccount[]) {
 
 /** Второй пользователь: свой кэш проверки (тот же пользователь при новой загрузке вытеснил бы свой прежний файл). */
 async function secondUser() {
-  await seedUser(w.h.t, 'second', 'second-password-1');
+  await seedUser(w.h.t, 'second', 'second-password-1', [w.cid]);
   const cookie = await loginAs(w.h.t, 'second', 'second-password-1');
   const post = (url: string, payload: object) => w.h.t.app.inject({ method: 'POST', url, headers: { ...ORIGIN_HEADERS, cookie }, payload });
   return { cookie, post };
@@ -317,7 +317,7 @@ describe('POST …/imports: запись одной транзакцией (§6.
     const p = await uploaded(FILE);
     const other = await w.h.company('Другая');
     expect((await commit(p, [], other)).statusCode).toBe(410);
-    await seedUser(w.h.t, 'second', 'second-password-1');
+    await seedUser(w.h.t, 'second', 'second-password-1', [w.cid]);
     const cookie2 = await loginAs(w.h.t, 'second', 'second-password-1');
     const asSecond = await w.h.t.app.inject({ method: 'POST', url: importsUrl(), headers: { ...ORIGIN_HEADERS, cookie: cookie2 }, payload: { token: p.token, accounts: [], revision: p.revision } });
     expect(asSecond.statusCode).toBe(410);

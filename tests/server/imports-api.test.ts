@@ -166,7 +166,7 @@ describe('POST …/imports/upload и …/imports/preview (§6.2, §6.3 спец�
     const other = await w.h.company('Другая');
     expect((await w.h.req('POST', previewUrl(other), { token: p.token, accounts: [] })).statusCode).toBe(410);
 
-    await seedUser(w.h.t, 'second', 'second-password-1');
+    await seedUser(w.h.t, 'second', 'second-password-1', [w.cid]);
     const cookie2 = await loginAs(w.h.t, 'second', 'second-password-1');
     const asSecond = await w.h.t.app.inject({ method: 'POST', url: previewUrl(), headers: { ...ORIGIN_HEADERS, cookie: cookie2 }, payload: { token: p.token, accounts: [] } });
     expect(asSecond.statusCode).toBe(410);

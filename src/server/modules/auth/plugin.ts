@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '../../errors';
+import { parseId } from '../../http/params';
+import type { CompanyAccess } from '../users/access';
 import type { AuthUser } from '../users/service';
+import { companyParam, routeAccess } from './policy';
 import type { SessionsService } from './sessions';
 
 declare module 'fastify' {
@@ -8,10 +11,11 @@ declare module 'fastify' {
     user: AuthUser | null;
     sessionId: number | null;
   }
+  interface FastifyInstance {
+    /** Маршруты API приложения — тест access-policy проверяет, что доступ решён у каждого. */
+    apiRoutes: { method: string; url: string }[];
+  }
 }
-
-// ежедневное задание Vercel входит не сессией, а ключом CRON_SECRET (проверяет сам маршрут)
-const PUBLIC_ROUTES = new Set(['/api/v1/health', '/api/v1/meta', '/api/v1/auth/login', '/api/v1/cron/daily', '/api/v1/cron/senet']);
 
 export function readSessionToken(req: import('fastify').FastifyRequest): string | null {
   const raw = req.cookies.sid;
@@ -20,9 +24,16 @@ export function readSessionToken(req: import('fastify').FastifyRequest): string 
   return un.valid && un.value ? un.value : null;
 }
 
-export function registerAuth(app: FastifyInstance, deps: { sessions: SessionsService }): void {
+export function registerAuth(app: FastifyInstance, deps: { sessions: SessionsService; access: CompanyAccess }): void {
   app.decorateRequest('user', null);
   app.decorateRequest('sessionId', null);
+
+  const apiRoutes: { method: string; url: string }[] = [];
+  app.decorate('apiRoutes', apiRoutes);
+  app.addHook('onRoute', (r) => {
+    if (!r.url.startsWith('/api/')) return;
+    for (const method of [r.method].flat()) apiRoutes.push({ method, url: r.url });
+  });
 
   app.addHook('preHandler', async (req, reply) => {
     // решаем по сопоставленному маршруту, а не по сырому req.url (иначе /%61pi/... обходит проверку)
@@ -46,9 +57,15 @@ export function registerAuth(app: FastifyInstance, deps: { sessions: SessionsSer
         }
       }
     }
-    if (PUBLIC_ROUTES.has(route)) return;
+    const access = routeAccess(req.method, route);
+    if (access === 'public') return;
     // тестовые маршруты из createTestApp(…, extraRoutes); VITEST выставляет сам Vitest, в рабочем процессе её нет
     if (process.env.VITEST && route.startsWith('/api/v1/__test/')) return;
     if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Требуется вход');
+    if (access === 'self' || req.user.isAdmin) return;
+    if (access !== 'company') throw new AppError(403, 'FORBIDDEN', 'Доступно только администратору');
+    // чужая компания неотличима от несуществующей
+    const companyId = parseId((req.params as Record<string, unknown>)[companyParam(route)]);
+    if (!(await deps.access.allowed(req.user.id, companyId))) throw new AppError(404, 'NOT_FOUND', 'Компания не найдена');
   });
 }

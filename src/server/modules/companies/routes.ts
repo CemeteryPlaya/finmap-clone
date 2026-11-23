@@ -1,14 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import { companyCreateSchema, companyUpdateSchema } from '../../../shared/schemas/companies';
 import { parseId } from '../../http/params';
+import type { CompanyAccess } from '../users/access';
 import type { CompaniesService } from './service';
 
-export function registerCompaniesRoutes(app: FastifyInstance, deps: { companies: CompaniesService }): void {
+export function registerCompaniesRoutes(app: FastifyInstance, deps: { companies: CompaniesService; access: CompanyAccess }): void {
   const { companies } = deps;
 
-  app.get('/api/v1/companies', async () => {
+  app.get('/api/v1/companies', async (req) => {
+    const open = req.user!.isAdmin ? null : await deps.access.companyIds(req.user!.id);
     const rows = [];
-    for (const c of await companies.list()) rows.push({ ...c, currencyLocked: await companies.currencyLocked(c.id) });
+    for (const c of await companies.list()) {
+      if (!open || open.has(c.id)) rows.push({ ...c, currencyLocked: await companies.currencyLocked(c.id) });
+    }
     return { companies: rows };
   });
 
