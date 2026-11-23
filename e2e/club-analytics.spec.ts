@@ -196,7 +196,8 @@ test('«Настройки → Аналитика»: скрытая «Выруч
   await login(page);
   await page.goto(`/c/${cid}/settings/analytics`);
   const cards = main(page).getByRole('list', { name: 'Карточки: Компьютерный клуб' });
-  await cards.getByRole('checkbox', { name: 'Выручка клуба' }).uncheck();
+  // click, а не uncheck: галочка меняется после перерисовки из кэша запросов, uncheck проверяет её в тот же миг
+  await cards.getByRole('checkbox', { name: 'Выручка клуба' }).click();
   await expect(cards.getByRole('checkbox', { name: 'Выручка клуба' })).not.toBeChecked();
   await page.goto(`/c/${cid}/analytics`);
   await expect(main(page).getByRole('link', { name: /Обзор клуба/ })).toBeVisible();

@@ -48,7 +48,7 @@ export function createWorkshopClose(d: {
     if (input.kind === 'release') {
       for (const l of input.lines) await requireProduct(tx, workshop.projectId, l.itemId);
       await assertOnHand(tx, workshop.warehouseId, input.lines);
-      const prices = await salePrices(tx, input.lines.map((l) => l.itemId), todayInTimezone(d.timezone, now()));
+      const prices = await salePrices(tx, input.lines.map((l) => l.itemId), todayInTimezone(d.timezone, new Date(at)));
       const buyer = await activeBuyer(tx, companyId, workshop);
       const created = await docs.createFor(
         companyId,

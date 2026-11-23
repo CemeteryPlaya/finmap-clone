@@ -57,6 +57,16 @@ describe('отпуск, возврат, внутренний расход', () =
     expect((await w.h.req('DELETE', `${s.url}/moves/${id}`)).statusCode).toBe(404);
   });
 
+  it('цена сменилась после отпуска — правка отпуска идёт по цене его дня', async () => {
+    const s = await baked();
+    const id = (await release(s.url, [[w.bread, 10]])).json().shift.moves[0].id as number;
+    w.clock('2026-11-24T20:00:00.000Z');
+    await w.h.req('PATCH', `${w.ws}/${w.pid}/products/${w.bread}`, { ...breadBody(w), version: 1, price: 900 * T });
+    const edit = await w.h.req('PATCH', `${s.url}/moves/${id}`, { kind: 'release', payment: 'kaspi', lines: [{ itemId: w.bread, qty: 20 * Q }] });
+    expect(edit.json().shift.moves[0].total).toBe(14_000 * T);
+    expect((await release(s.url, [[w.bread, 1]])).json().shift.moves[1].total).toBe(900 * T);
+  });
+
   it('возврат: вернули 10 — выдали 5 бесплатно; возвращённое на склад не приходит, выручка не меняется', async () => {
     const s = await baked();
     await release(s.url, [[w.bread, 100]]);
