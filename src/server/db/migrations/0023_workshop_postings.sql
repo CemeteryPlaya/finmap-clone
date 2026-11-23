@@ -1,0 +1,1 @@
+ALTER TABLE `workshop_postings` ADD `superseded` integer DEFAULT false NOT NULL;

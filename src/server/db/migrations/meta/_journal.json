@@ -162,6 +162,13 @@
       "when": 1795470840050,
       "tag": "0022_workshop",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1795472120328,
+      "tag": "0023_workshop_postings",
+      "breakpoints": true
     }
   ]
 }

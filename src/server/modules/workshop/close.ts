@@ -103,8 +103,13 @@ export function createWorkshopClose(d: {
         .select({ operationId: workshopPostings.operationId })
         .from(workshopPostings)
         .innerJoin(operations, and(eq(operations.id, workshopPostings.operationId), isNull(operations.deletedAt)))
-        .where(eq(workshopPostings.moveId, moveId)),
+        .where(and(eq(workshopPostings.moveId, moveId), eq(workshopPostings.superseded, false))),
     );
+  }
+
+  /** Прежние доходы отпуска больше не действуют: их операции не восстановить. */
+  async function supersede(tx: Executor, moveId: number, detach = false): Promise<void> {
+    await tx.update(workshopPostings).set({ superseded: true, ...(detach ? { moveId: null } : {}) }).where(eq(workshopPostings.moveId, moveId));
   }
 
   /** Счёт и категория дохода из настроек; не заданы, удалены или в архиве — отказ с подсказкой, ничего не записано. */
@@ -181,6 +186,7 @@ export function createWorkshopClose(d: {
         const before = await requireMove(tx, shiftId, moveId);
         if (before.kind !== input.kind) throw new AppError(422, 'VALIDATION', 'Вид движения не меняется');
         if (await livePosting(tx, moveId)) throw new AppError(422, 'MOVE_PAID', 'Оплата уже проведена в журнал — сначала удалите её там');
+        await supersede(tx, moveId);
         // прежний документ снимается до проверки остатка: правка вниз и вверх считается от остатка без этого движения
         await tx.update(workshopMoves).set({ docId: null }).where(eq(workshopMoves.id, moveId));
         if (before.docId !== null) await docs.removeFor(companyId, before.docId, userId);
@@ -194,7 +200,7 @@ export function createWorkshopClose(d: {
       return change(companyId, projectId, shiftId, userId, async (tx) => {
         const before = await requireMove(tx, shiftId, moveId);
         if (await livePosting(tx, moveId)) throw new AppError(422, 'MOVE_PAID', 'Оплата уже проведена в журнал — сначала удалите её там');
-        await tx.delete(workshopPostings).where(eq(workshopPostings.moveId, moveId));
+        await supersede(tx, moveId, true);
         await tx.delete(workshopMoves).where(eq(workshopMoves.id, moveId));
         if (before.docId !== null) await docs.removeFor(companyId, before.docId, userId);
         return { moveRemoved: { kind: before.kind, who: before.who } };
@@ -272,9 +278,9 @@ export function createWorkshopClose(d: {
             .select({ operationId: workshopPostings.operationId, deletedAt: operations.deletedAt })
             .from(workshopPostings)
             .innerJoin(operations, eq(operations.id, workshopPostings.operationId))
-            .where(and(eq(workshopPostings.shiftId, shiftId), isNull(workshopPostings.moveId)));
+            .where(and(eq(workshopPostings.shiftId, shiftId), isNull(workshopPostings.moveId), eq(workshopPostings.superseded, false)));
           for (const p of posted) if (!p.deletedAt) await ops.remove(companyId, p.operationId, userId);
-          await tx.delete(workshopPostings).where(and(eq(workshopPostings.shiftId, shiftId), isNull(workshopPostings.moveId)));
+          await tx.update(workshopPostings).set({ superseded: true }).where(and(eq(workshopPostings.shiftId, shiftId), isNull(workshopPostings.moveId)));
           await tx.update(workshopShifts).set({ closedAt: null, closedBy: null, countDocId: null, version: shift.version + 1 }).where(eq(workshopShifts.id, shiftId));
           if (shift.countDocId !== null) await docs.removeFor(companyId, shift.countDocId, userId);
           await tx.update(workshopOutputs).set({ price: null, materials: null, wage: null, overhead: null, tax: null }).where(eq(workshopOutputs.shiftId, shiftId));
@@ -295,7 +301,7 @@ export function createWorkshopClose(d: {
           const move = await requireMove(tx, shiftId, moveId);
           if (move.kind !== 'release' || move.payment !== 'later') throw new AppError(422, 'VALIDATION', 'Отметить оплату можно только у отпуска «Оплатит позже»');
           if (await livePosting(tx, moveId)) throw new AppError(422, 'MOVE_PAID', 'Оплата уже отмечена');
-          await tx.delete(workshopPostings).where(eq(workshopPostings.moveId, moveId));
+          await supersede(tx, moveId);
           const amount = await docTotal(tx, move.docId!);
           const operationId = await postIncome(tx, companyId, workshop, shift, { payment, amount, moveId, comment: `${shiftName(workshop, shift)}${move.who ? `, ${move.who}` : ''}` }, userId);
           await record({ companyId, userId, entity: 'workshop_shift', entityId: shiftId, action: 'post', diff: { workshop: workshop.name, date: shift.labelDate, paid: amount, operationId } });

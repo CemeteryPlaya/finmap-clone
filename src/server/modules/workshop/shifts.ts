@@ -170,7 +170,7 @@ export function createWorkshopShifts(d: { db: Db; audit: AuditService; docs: Sto
       .select({ operationId: workshopPostings.operationId, moveId: workshopPostings.moveId, payment: workshopPostings.payment, amount: operations.amount, deletedAt: operations.deletedAt })
       .from(workshopPostings)
       .innerJoin(operations, eq(operations.id, workshopPostings.operationId))
-      .where(eq(workshopPostings.shiftId, shiftId))
+      .where(and(eq(workshopPostings.shiftId, shiftId), eq(workshopPostings.superseded, false)))
       .orderBy(workshopPostings.operationId);
     return list.map(({ deletedAt, ...p }) => ({ ...p, deleted: deletedAt !== null }));
   }

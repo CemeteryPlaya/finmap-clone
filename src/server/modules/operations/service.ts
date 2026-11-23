@@ -1,4 +1,5 @@
 import { assertSenetRestorable } from '../senet/links';
+import { assertWorkshopRestorable } from '../workshop/restorable';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { getCurrency } from '../../../shared/currencies';
 import { formatDateRu, todayInTimezone } from '../../../shared/dates';
@@ -378,6 +379,7 @@ export function createOperationsService(d: { db: Db; audit: AuditService; rates:
     // инвариант 11: 3–7 на текущем состоянии справочников; уже выбранные архивные ссылки не мешают
     await check(companyId, draftOf(current), draftOf(current));
     await mutate(db, audit, async (tx, record) => {
+      await assertWorkshopRestorable(tx, id);
       await tx.update(operations).set({ deletedAt: null, updatedAt: now().toISOString(), version: current.version + 1 }).where(eq(operations.id, id));
       if (history) await record({ companyId, userId, entity: 'operation', entityId: id, action: 'restore', diff: { type: current.type, amount: current.amount, accountId: current.accountId, paidAt: current.paidAt } });
     });

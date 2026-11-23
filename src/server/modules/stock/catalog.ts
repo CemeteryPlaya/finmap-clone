@@ -12,6 +12,7 @@ import { AppError } from '../../errors';
 import { changedFields, mutate } from '../audit/mutate';
 import type { AuditService } from '../audit/service';
 import { requireCompany } from '../companies/guard';
+import { workshopItems } from '../workshop/scope';
 
 export type StockGroupRow = typeof stockItemGroups.$inferSelect;
 export type StockItemRow = typeof stockItems.$inferSelect;
@@ -29,6 +30,8 @@ export interface StockItemDto extends StockItemRow {
   parts: ComboPart[];
   /** По товару есть неудалённые документы: у комплекта состав уже не меняется. */
   hasDocs: boolean;
+  /** Товар «Производства»; у остальных поля нет. */
+  workshop?: 'material' | 'product';
 }
 
 export interface StockCatalogService {
@@ -322,7 +325,11 @@ export function createStockCatalogService(d: { db: Db; audit: AuditService; time
         db,
         rows.map((r) => r.id),
       );
-      return rows.map((r) => ({ ...r, prices: byItem.get(r.id) ?? [], parts: parts.get(r.id) ?? [], hasDocs: used.has(r.id) }));
+      const ofWorkshop = await workshopItems(db, companyId);
+      return rows.map((r) => {
+        const kind = ofWorkshop.get(r.id);
+        return { ...r, prices: byItem.get(r.id) ?? [], parts: parts.get(r.id) ?? [], hasDocs: used.has(r.id), ...(kind ? { workshop: kind } : {}) };
+      });
     },
 
     async item(companyId, id) {

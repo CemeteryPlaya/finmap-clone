@@ -6,6 +6,7 @@ import type { Db } from '../../db/client';
 import { rows as sqlRows } from '../../db/raw';
 import { stockItemPrices, stockItems } from '../../db/schema';
 import { requireCompany } from '../companies/guard';
+import { workshopItems } from '../workshop/scope';
 import { eventOf, loadRows, transferClosure, type GroupRow } from './events';
 
 /** Партия в остатках: приход одной строкой документа (у перемещения — по партии на каждую взятую партию отправителя). */
@@ -65,6 +66,8 @@ export interface WarehouseValue {
   value: number;
   /** На складе есть продажи или списания без партии: «Нет партии» сама не исчезает. */
   hasDeficit: boolean;
+  /** Только у цеха (спецификация 2026-11-24-workshop, §6): материалы и пачки. */
+  parts?: { materials: number; products: number };
 }
 
 export interface StockBalanceService {
@@ -146,10 +149,13 @@ export function createStockBalanceService(d: { db: Db; timezone: string; now?: (
         prices.set(p.itemId, [...(prices.get(p.itemId) ?? []), { price: p.price, validFrom: p.validFrom }]);
       }
 
+      const ofWorkshop = await workshopItems(db, companyId);
       const items: BalanceItem[] = [];
       for (const item of await db.select().from(stockItems).where(eq(stockItems.companyId, companyId)).orderBy(asc(stockItems.nameKey), asc(stockItems.id))) {
         // у комплекта своего остатка нет (решение 5)
         if (item.isCombo) continue;
+        // товар «Производства», которого на этих складах не было: в остатках клуба ему не место
+        if (ofWorkshop.has(item.id) && !byItem.has(item.id)) continue;
         const acc = byItem.get(item.id) ?? { qtyLeft: 0, deficit: 0, deficitAt: null, cost: 0, batches: [] };
         const qty = acc.qtyLeft - acc.deficit;
         // архивный товар без остатка и долга в списке не нужен
@@ -175,11 +181,13 @@ export function createStockBalanceService(d: { db: Db; timezone: string; now?: (
 
     async value(companyId) {
       await requireCompany(db, companyId);
-      const rows = await sqlRows<Omit<WarehouseValue, 'hasDeficit'> & { hasDeficit: number }>(
+      const rows = await sqlRows<Omit<WarehouseValue, 'hasDeficit' | 'parts'> & { hasDeficit: number; workshop: number; products: number }>(
         db,
         sql`
         SELECT w.id AS warehouseId, w.project_id AS projectId, w.name AS name,
                COALESCE((SELECT SUM(b.cost_left) FROM stock_batches b WHERE b.warehouse_id = w.id), 0) AS value,
+               EXISTS (SELECT 1 FROM workshop_settings ws WHERE ws.project_id = w.project_id) AS workshop,
+               COALESCE((SELECT SUM(b.cost_left) FROM stock_batches b JOIN workshop_products wp ON wp.item_id = b.item_id WHERE b.warehouse_id = w.id), 0) AS products,
                EXISTS (
                  SELECT 1 FROM stock_allocations a JOIN stock_doc_lines l ON l.id = a.line_id JOIN stock_docs d ON d.id = l.doc_id
                   WHERE d.warehouse_id = w.id AND d.deleted_at IS NULL AND d.status = 'posted' AND d.type IN ('sale', 'writeoff')
@@ -189,7 +197,12 @@ export function createStockBalanceService(d: { db: Db; timezone: string; now?: (
          WHERE w.company_id = ${companyId} AND w.archived_at IS NULL
          ORDER BY w.id`,
       );
-      const warehouses = rows.map((r) => ({ ...r, value: Number(r.value), hasDeficit: Boolean(r.hasDeficit) }));
+      const warehouses = rows.map(({ workshop, products, ...r }) => ({
+        ...r,
+        value: Number(r.value),
+        hasDeficit: Boolean(r.hasDeficit),
+        ...(workshop ? { parts: { materials: Number(r.value) - Number(products), products: Number(products) } } : {}),
+      }));
       return { warehouses, total: warehouses.reduce((s, w) => s + w.value, 0) };
     },
   };

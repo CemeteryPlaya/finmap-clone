@@ -16,8 +16,8 @@ describe('stockPanel (§4.4)', () => {
     );
     expect(panel).toEqual({
       rows: [
-        { warehouseId: 3, name: 'Бар Клуб 1', money: '₸\u00A0120\u202F000', href: '/c/7/stock/balance?warehouse=3', hasDeficit: false },
-        { warehouseId: 4, name: 'Бар Клуб 2', money: '₸\u00A00', href: '/c/7/stock/balance?warehouse=4', hasDeficit: true },
+        { key: '3', warehouseId: 3, name: 'Бар Клуб 1', money: '₸\u00A0120\u202F000', href: '/c/7/stock/balance?warehouse=3', hasDeficit: false },
+        { key: '4', warehouseId: 4, name: 'Бар Клуб 2', money: '₸\u00A00', href: '/c/7/stock/balance?warehouse=4', hasDeficit: true },
       ],
       total: 'Склад: ₸\u00A0120\u202F000',
     });
@@ -26,5 +26,13 @@ describe('stockPanel (§4.4)', () => {
   it('нет данных или нет складов — группы нет', () => {
     expect(stockPanel(undefined, 7, 'KZT')).toBeNull();
     expect(stockPanel({ warehouses: [], total: 0 }, 7, 'KZT')).toBeNull();
+  });
+
+  it('цех — две строки: материалы и продукция, ведут в «Производство»', () => {
+    const panel = stockPanel({ warehouses: [{ warehouseId: 7, projectId: 3, name: 'Лепёшечный', value: 500_00, hasDeficit: true, parts: { materials: 400_00, products: 100_00 } }], total: 500_00 }, 1, 'KZT')!;
+    expect(panel.rows.map((r) => [r.key, r.name, r.href, r.hasDeficit])).toEqual([
+      ['7:materials', 'Лепёшечный: материалы', '/c/1/workshop/balance?workshop=3', true],
+      ['7:products', 'Лепёшечный: продукция', '/c/1/workshop/balance?workshop=3', false],
+    ]);
   });
 });

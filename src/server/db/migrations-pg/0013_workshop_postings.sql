@@ -1,0 +1,1 @@
+ALTER TABLE "workshop_postings" ADD COLUMN "superseded" boolean DEFAULT false NOT NULL;

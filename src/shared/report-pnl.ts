@@ -74,7 +74,9 @@ export function noBatchText(count: number): string {
   return `У ${count} ${one ? 'продажи' : 'продаж'} себестоимость не определена — прибыль завышена`;
 }
 
-export type StockCostKind = 'cogs' | 'writeoff';
+/** `materialPrice` — «Подорожание материалов» цехов (спецификация 2026-11-24-workshop, §6): списано по партиям минус принято пачками. */
+export type StockCostKind = 'cogs' | 'writeoff' | 'materialPrice';
+export const STOCK_COST_KINDS: readonly StockCostKind[] = ['cogs', 'writeoff', 'materialPrice'];
 
 /** Себестоимость строки «Продажи» или «Списания» склада (§5.3): момент документа, проект склада, сумма FIFO в базовой валюте. */
 export interface StockCost {
@@ -103,8 +105,8 @@ export function stockKept(f: ReportFilter, projectId: number): boolean {
 
 /** Названия строк склада: по категориям — как строки расходов, по контрагентам — с пометкой «склад» (§5.3). */
 export const STOCK_ROW_LABEL: Record<'category' | 'counterparty', Record<StockCostKind, string>> = {
-  category: { cogs: 'Себестоимость проданных товаров', writeoff: 'Списания товаров' },
-  counterparty: { cogs: 'Себестоимость (склад)', writeoff: 'Списания (склад)' },
+  category: { cogs: 'Себестоимость проданных товаров', writeoff: 'Списания товаров', materialPrice: 'Подорожание материалов' },
+  counterparty: { cogs: 'Себестоимость (склад)', writeoff: 'Списания (склад)', materialPrice: 'Подорожание материалов (склад)' },
 };
 
 export interface PnlResult {
@@ -149,9 +151,10 @@ export function pnlRows(input: {
     const zeroAllowed = !has(input.filter.projectIds) && !input.filter.withoutProject && stockKept(input.filter, 0);
     const extra: ReportRow[] = [];
     let values = [...agg.expense.values];
-    for (const kind of ['cogs', 'writeoff'] as const) {
+    for (const kind of STOCK_COST_KINDS) {
       const own = costs.filter((c) => c.kind === kind);
-      if (own.length === 0 && !zeroAllowed) continue;
+      // «Подорожание материалов» — только когда оно есть: у клубов его не бывает
+      if (own.length === 0 && (kind === 'materialPrice' || !zeroAllowed)) continue;
       const v = new Array<number>(n).fill(0);
       for (const c of own) v[bucketOf(input.starts, c.at)]! += c.amount;
       values = values.map((x, i) => x + v[i]!);

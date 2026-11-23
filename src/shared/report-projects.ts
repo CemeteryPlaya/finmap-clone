@@ -1,5 +1,5 @@
 import { shareBp, type ReportDicts, type ReportFilter, type ReportLine } from './report-engine';
-import { pnlExcludedCategories, STOCK_ROW_LABEL, stockKept, type StockCostKind, type StockInput } from './report-pnl';
+import { pnlExcludedCategories, STOCK_COST_KINDS, STOCK_ROW_LABEL, stockKept, type StockCostKind, type StockInput } from './report-pnl';
 
 /**
  * «Проекты» (§7 спецификации «Аналитика»): доходы, расходы, прибыль и рентабельность каждого проекта за период — по
@@ -123,7 +123,7 @@ export function projectsRows(input: {
     for (const [key, sums] of a.categories) if (!covered.has(key)) out.push({ id: `${prefix}:category:${key}`, kind: 'category', label: '…', ...sums });
     const none = a.categories.get('none');
     if (none) out.push({ id: `${prefix}:category:none`, kind: 'category', label: 'Без категории', ...none });
-    for (const kind of ['cogs', 'writeoff'] as const) {
+    for (const kind of STOCK_COST_KINDS) {
       const amount = a.stock.get(kind);
       if (amount !== undefined) out.push({ id: `${prefix}:stock:${kind}`, kind: 'stock', label: STOCK_ROW_LABEL.category[kind], income: 0, expense: amount });
     }

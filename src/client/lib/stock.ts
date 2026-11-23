@@ -38,6 +38,8 @@ export interface StockItem {
   parts: { itemId: number; qty: number }[];
   /** По товару есть документы: у комплекта состав уже не меняется. */
   hasDocs: boolean;
+  /** Товар «Производства»; у остальных поля нет. */
+  workshop?: 'material' | 'product';
 }
 
 export interface StockWarehouse {
@@ -167,6 +169,8 @@ export interface WarehouseValue {
   value: number;
   /** На складе есть продажи или списания без партии (ответ 1a). */
   hasDeficit: boolean;
+  /** Только у цеха: материалы и пачки (спецификация 2026-11-24-workshop, §6). */
+  parts?: { materials: number; products: number };
 }
 
 export interface StockValue {

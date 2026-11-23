@@ -1,8 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { WORKSHOP_TEMPLATE } from '../../../templates/workshop';
 import type { Executor } from '../../db/client';
-import { first } from '../../db/raw';
-import { projects, stockWarehouses, workshopSettings } from '../../db/schema';
+import { projects, stockItems, stockWarehouses, workshopMaterials, workshopProducts, workshopSettings } from '../../db/schema';
 import { AppError } from '../../errors';
 import { requireCompany } from '../companies/guard';
 
@@ -40,14 +39,11 @@ export async function requireWorkshop(ex: Executor, companyId: number, projectId
   return found;
 }
 
-/** Есть ли у компании товары-материалы или изделия с этим id — для защиты каталога. */
-export async function warehouseIsWorkshop(ex: Executor, warehouseId: number): Promise<boolean> {
-  const row = await first(
-    ex
-      .select({ id: workshopSettings.projectId })
-      .from(workshopSettings)
-      .innerJoin(stockWarehouses, eq(stockWarehouses.projectId, workshopSettings.projectId))
-      .where(eq(stockWarehouses.id, warehouseId)),
-  );
-  return row !== undefined;
+/** Товары «Производства» компании: материалы и изделия. Клубным складам и спискам они не нужны. */
+export async function workshopItems(ex: Executor, companyId: number): Promise<Map<number, 'material' | 'product'>> {
+  const out = new Map<number, 'material' | 'product'>();
+  const own = eq(stockItems.companyId, companyId);
+  for (const r of await ex.select({ id: stockItems.id }).from(workshopMaterials).innerJoin(stockItems, eq(stockItems.id, workshopMaterials.itemId)).where(own)) out.set(r.id, 'material');
+  for (const r of await ex.select({ id: stockItems.id }).from(workshopProducts).innerJoin(stockItems, eq(stockItems.id, workshopProducts.itemId)).where(own)) out.set(r.id, 'product');
+  return out;
 }

@@ -850,6 +850,8 @@ export const workshopPostings = sqliteTable(
       .references(() => workshopShifts.id),
     moveId: integer('move_id').references(() => workshopMoves.id),
     payment: text('payment', { enum: ['kaspi', 'cash'] }).notNull(),
+    /** Доход больше не действует (смену открыли заново, оплату провели снова, отпуск изменили): операцию нельзя восстановить. */
+    superseded: integer('superseded', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [index('workshop_postings_shift_idx').on(t.shiftId), index('workshop_postings_move_idx').on(t.moveId)],
 );

@@ -172,6 +172,51 @@ describe('закрытие смены', () => {
   });
 });
 
+describe('удалённый доход нельзя вернуть дважды', () => {
+  const restore = (id: number) => w.h.req('POST', `${w.base}/operations/${id}/restore`, {});
+
+  it('смену открыли заново и закрыли — прежний доход не восстановить ни кнопкой, ни «Отменой» в истории', async () => {
+    const s = await baked();
+    await release(s.url, [[w.bread, 10]]);
+    const old = (await close(s.url)).json().shift.postings[0].operationId as number;
+    await w.post(`${s.url}/reopen`, { version: 2 });
+    expect((await restore(old)).json().error.code).toBe('WORKSHOP_REPLACED');
+    await close(s.url, 3);
+    expect((await restore(old)).statusCode).toBe(409);
+    const entry = (await w.h.t.q("SELECT MAX(id) id FROM audit_log WHERE entity = 'operation' AND entity_id = ? AND action = 'delete'", old))[0]!.id;
+    await w.h.req('POST', `${w.base}/audit/${entry}/undo`, {});
+    expect(await ops()).toHaveLength(1);
+  });
+
+  it('оплату «позже» отметили снова, отпуск изменили или удалили — прежняя операция не восстанавливается', async () => {
+    const s = await baked();
+    const id = (await release(s.url, [[w.bread, 20]], 'later')).json().shift.moves[0].id as number;
+    const pay = async () => ((await w.post(`${s.url}/moves/${id}/paid`, { payment: 'kaspi' })).shift.postings.at(-1).operationId as number);
+    const drop = (op: number) => w.h.req('DELETE', `${w.base}/operations/${op}`);
+    const first = await pay();
+    await drop(first);
+    const second = await pay();
+    expect((await restore(first)).statusCode).toBe(409);
+    expect(await ops()).toHaveLength(1);
+    await drop(second);
+    await w.h.req('PATCH', `${s.url}/moves/${id}`, { kind: 'release', payment: 'kaspi', lines: [{ itemId: w.bread, qty: 5 * Q }] });
+    expect((await restore(second)).statusCode).toBe(409);
+    await w.h.req('DELETE', `${s.url}/moves/${id}`);
+    expect((await restore(second)).statusCode).toBe(409);
+    expect(await ops()).toEqual([]);
+  });
+
+  it('удалили по ошибке — вернуть можно, смена снова видит доход', async () => {
+    const s = await baked();
+    await release(s.url, [[w.bread, 10]]);
+    const p = (await close(s.url)).json().shift.postings[0];
+    await w.h.req('DELETE', `${w.base}/operations/${p.operationId}`);
+    expect((await restore(p.operationId)).statusCode).toBe(200);
+    expect((await w.shift(s.url)).postings[0]).toMatchObject({ deleted: false });
+    expect(await ops()).toHaveLength(1);
+  });
+});
+
 describe('открыть заново', () => {
   it('доход удалён, пересчёт отменён, смену можно поправить и закрыть снова с теми же суммами', async () => {
     const s = await baked();

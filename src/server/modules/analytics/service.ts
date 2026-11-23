@@ -421,14 +421,35 @@ export function createAnalyticsService(d: {
   /** Склад компании для «Прибыли» (§5.3): себестоимость продаж и списаний по stock_allocations и продажи «Нет партии». */
   async function stockInput(companyId: number, start: string, end: string): Promise<StockInput> {
     const scope = sql`d.company_id = ${companyId} AND d.deleted_at IS NULL AND d.status = 'posted' AND d.at >= ${start} AND d.at < ${end}`;
-    const costs = await rows<StockCost>(db, sql`
+    const regular = await rows<StockCost>(db, sql`
       SELECT d.at AS at, CASE WHEN d.type = 'sale' THEN 'cogs' ELSE 'writeoff' END AS kind, w.project_id AS projectId, SUM(a.cost) AS amount
         FROM stock_allocations a
         JOIN stock_doc_lines l ON l.id = a.line_id
         JOIN stock_docs d ON d.id = l.doc_id
         JOIN stock_warehouses w ON w.id = d.warehouse_id
-       WHERE ${scope} AND d.type IN ('sale', 'writeoff', 'count') AND a.cost IS NOT NULL
+       WHERE ${scope} AND d.type IN ('sale', 'writeoff', 'count') AND a.cost IS NOT NULL AND d.source <> 'workshop'
        GROUP BY d.id, w.project_id`);
+    // «Производство» (спецификация 2026-11-24-workshop, §6): документы закрытых смен — моментом закрытия, вместе с доходом;
+    // списания замесов минус поступления выхода — «Подорожание материалов»
+    const closed = sql`s.closed_at IS NOT NULL AND s.closed_at >= ${start} AND s.closed_at < ${end} AND d.company_id = ${companyId} AND d.deleted_at IS NULL`;
+    const shifts = await rows<StockCost>(db, sql`
+      SELECT s.closed_at AS at, CASE WHEN d.type = 'sale' THEN 'cogs' WHEN d.reason = 'production' THEN 'materialPrice' ELSE 'writeoff' END AS kind,
+             s.project_id AS projectId, SUM(a.cost) AS amount
+        FROM stock_allocations a
+        JOIN stock_doc_lines l ON l.id = a.line_id
+        JOIN stock_docs d ON d.id = l.doc_id
+        JOIN (SELECT doc_id, shift_id FROM workshop_batches
+              UNION ALL SELECT doc_id, shift_id FROM workshop_moves WHERE doc_id IS NOT NULL
+              UNION ALL SELECT count_doc_id, id FROM workshop_shifts WHERE count_doc_id IS NOT NULL) x ON x.doc_id = d.id
+        JOIN workshop_shifts s ON s.id = x.shift_id
+       WHERE ${closed} AND a.cost IS NOT NULL
+       GROUP BY d.id, d.type, d.reason, s.id, s.closed_at, s.project_id
+      UNION ALL
+      SELECT s.closed_at, 'materialPrice', s.project_id, -SUM(l.amount)
+        FROM workshop_shifts s JOIN stock_docs d ON d.id = s.output_doc_id JOIN stock_doc_lines l ON l.doc_id = d.id
+       WHERE ${closed}
+       GROUP BY s.id, s.closed_at, s.project_id`);
+    const costs = [...regular, ...shifts];
     const noBatch = await rows<{ at: string; projectId: number }>(db, sql`
       SELECT d.at AS at, w.project_id AS projectId
         FROM stock_docs d JOIN stock_warehouses w ON w.id = d.warehouse_id
