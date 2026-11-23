@@ -525,9 +525,9 @@ export const stockDocs = sqliteTable(
     toWarehouseId: integer('to_warehouse_id').references(() => stockWarehouses.id),
     /** Поставщик у поступления, покупатель у продажи. */
     counterpartyId: integer('counterparty_id').references(() => counterparties.id),
-    reason: text('reason', { enum: ['defect', 'spoiled', 'own_use', 'other'] }),
+    reason: text('reason', { enum: ['defect', 'spoiled', 'own_use', 'other', 'production', 'replacement'] }),
     status: text('status', { enum: ['draft', 'posted'] }).notNull().default('posted'),
-    source: text('source', { enum: ['manual', 'senet', 'import'] }).notNull().default('manual'),
+    source: text('source', { enum: ['manual', 'senet', 'import', 'workshop'] }).notNull().default('manual'),
     sourceRef: text('source_ref'),
     comment: text('comment'),
     createdBy: integer('created_by')
@@ -675,6 +675,205 @@ export const analyticsSettings = sqliteTable(
     updatedBy: integer('updated_by').references(() => users.id),
   },
   (t) => [primaryKey({ columns: [t.companyId, t.key] })],
+);
+
+/* ---------- «Производство» (спецификация 2026-11-24-workshop) ---------- */
+
+/**
+ * Настройки цеха (§8): счета, категория дохода, реализатор, налог. Ссылки без внешних ключей, как у «Финансовых
+ * показателей»: удалённое считается незаданным, закрытие смены просит указать заново.
+ */
+export const workshopSettings = sqliteTable('workshop_settings', {
+  projectId: integer('project_id')
+    .primaryKey()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  kaspiAccountId: integer('kaspi_account_id'),
+  cashAccountId: integer('cash_account_id'),
+  incomeCategoryId: integer('income_category_id'),
+  buyerId: integer('buyer_id'),
+  /** Ставка налога, сотые доли процента. */
+  taxBp: integer('tax_bp').notNull().default(100),
+});
+
+/** Товар каталога — материал: закупается и входит в рецептуры; общий для цехов компании. */
+export const workshopMaterials = sqliteTable('workshop_materials', {
+  itemId: integer('item_id')
+    .primaryKey()
+    .references(() => stockItems.id, { onDelete: 'cascade' }),
+});
+
+/** Изделие цеха (§4–5): товар каталога в пачках; рецептура, норма и ставка — на один мешок (base_label). */
+export const workshopProducts = sqliteTable(
+  'workshop_products',
+  {
+    itemId: integer('item_id')
+      .primaryKey()
+      .references(() => stockItems.id, { onDelete: 'cascade' }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id),
+    /** Что в пачке, для показа: «10 шт», «500 г». */
+    packNote: text('pack_note'),
+    baseLabel: text('base_label').notNull().default('мешок'),
+    /** Пачек с мешка, тысячные. */
+    normQty: integer('norm_qty').notNull(),
+    toleranceBp: integer('tolerance_bp').notNull().default(0),
+    wage: integer('wage').notNull().default(0),
+    overheadKind: text('overhead_kind', { enum: ['percent', 'amount'] }).notNull().default('amount'),
+    /** Сотые доли процента от цены или тиыны на пачку. */
+    overheadValue: integer('overhead_value').notNull().default(0),
+    /** Цель по долям цены: JSON { materials, wage, overhead, tax, margin } в сотых долях процента; сумма 10000. */
+    target: text('target'),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [index('workshop_products_project_idx').on(t.projectId)],
+);
+
+export const workshopRecipeLines = sqliteTable(
+  'workshop_recipe_lines',
+  {
+    productId: integer('product_id')
+      .notNull()
+      .references(() => workshopProducts.itemId, { onDelete: 'cascade' }),
+    itemId: integer('item_id')
+      .notNull()
+      .references(() => stockItems.id),
+    /** На один мешок, тысячные единицы материала. */
+    qty: integer('qty').notNull(),
+    position: integer('position').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.productId, t.itemId] }), index('workshop_recipe_lines_item_idx').on(t.itemId)],
+);
+
+/** Смена цеха: открыта не больше чем одна. */
+export const workshopShifts = sqliteTable(
+  'workshop_shifts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id),
+    /** Дата смены `YYYY-MM-DD` (§8). */
+    labelDate: text('label_date').notNull(),
+    openedAt: text('opened_at').notNull(),
+    openedBy: integer('opened_by')
+      .notNull()
+      .references(() => users.id),
+    closedAt: text('closed_at'),
+    closedBy: integer('closed_by').references(() => users.id),
+    /** «Поступление» выхода смены. */
+    outputDocId: integer('output_doc_id').references(() => stockDocs.id),
+    /** «Инвентаризация» полки при закрытии. */
+    countDocId: integer('count_doc_id').references(() => stockDocs.id),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [index('workshop_shifts_project_idx').on(t.projectId, t.labelDate)],
+);
+
+/** Замес: мешки (тысячные) изделия; материалы и зарплата зафиксированы в момент замеса. */
+export const workshopBatches = sqliteTable(
+  'workshop_batches',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    shiftId: integer('shift_id')
+      .notNull()
+      .references(() => workshopShifts.id),
+    productId: integer('product_id')
+      .notNull()
+      .references(() => workshopProducts.itemId),
+    bases: integer('bases').notNull(),
+    at: text('at').notNull(),
+    docId: integer('doc_id')
+      .notNull()
+      .references(() => stockDocs.id),
+    materials: integer('materials').notNull(),
+    wage: integer('wage').notNull(),
+    /** Были материалы без единого закупа. */
+    missingPrice: integer('missing_price', { mode: 'boolean' }).notNull(),
+  },
+  (t) => [index('workshop_batches_shift_idx').on(t.shiftId), index('workshop_batches_product_idx').on(t.productId)],
+);
+
+/** Выход изделия за смену; суммы — после закрытия смены (§5). */
+export const workshopOutputs = sqliteTable(
+  'workshop_outputs',
+  {
+    shiftId: integer('shift_id')
+      .notNull()
+      .references(() => workshopShifts.id),
+    productId: integer('product_id')
+      .notNull()
+      .references(() => workshopProducts.itemId),
+    packs: integer('packs').notNull(),
+    price: integer('price'),
+    materials: integer('materials'),
+    wage: integer('wage'),
+    overhead: integer('overhead'),
+    tax: integer('tax'),
+  },
+  (t) => [primaryKey({ columns: [t.shiftId, t.productId] }), index('workshop_outputs_product_idx').on(t.productId)],
+);
+
+/** Движение смены: отпуск, возврат с заменой, внутренний расход. Состав — строки документа склада. */
+export const workshopMoves = sqliteTable(
+  'workshop_moves',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    shiftId: integer('shift_id')
+      .notNull()
+      .references(() => workshopShifts.id),
+    kind: text('kind', { enum: ['release', 'return', 'internal'] }).notNull(),
+    at: text('at').notNull(),
+    /** Пусто у возврата без замены. */
+    docId: integer('doc_id').references(() => stockDocs.id),
+    who: text('who'),
+    payment: text('payment', { enum: ['kaspi', 'cash', 'later'] }),
+    productId: integer('product_id').references(() => workshopProducts.itemId),
+    returnedQty: integer('returned_qty'),
+    reason: text('reason', { enum: ['unsold', 'defect', 'own_use'] }),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [index('workshop_moves_shift_idx').on(t.shiftId), index('workshop_moves_product_idx').on(t.productId)],
+);
+
+/** Доход смены в журнале: при закрытии (по способу оплаты) или по отпуску «Оплатит позже» (move_id). */
+export const workshopPostings = sqliteTable(
+  'workshop_postings',
+  {
+    operationId: integer('operation_id')
+      .primaryKey()
+      .references(() => operations.id, { onDelete: 'cascade' }),
+    shiftId: integer('shift_id')
+      .notNull()
+      .references(() => workshopShifts.id),
+    moveId: integer('move_id').references(() => workshopMoves.id),
+    payment: text('payment', { enum: ['kaspi', 'cash'] }).notNull(),
+  },
+  (t) => [index('workshop_postings_shift_idx').on(t.shiftId), index('workshop_postings_move_idx').on(t.moveId)],
+);
+
+/** Строка заявки на дату смены. */
+export const workshopOrders = sqliteTable(
+  'workshop_orders',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id),
+    date: text('date').notNull(),
+    productId: integer('product_id')
+      .notNull()
+      .references(() => workshopProducts.itemId),
+    packs: integer('packs').notNull(),
+    who: text('who'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [index('workshop_orders_project_idx').on(t.projectId, t.date), index('workshop_orders_product_idx').on(t.productId)],
 );
 
 /* ---------- Senet (спецификация 2026-11-02-senet-autopost, §9) ---------- */

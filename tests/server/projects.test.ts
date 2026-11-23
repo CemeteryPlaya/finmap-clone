@@ -24,7 +24,7 @@ describe('projects API', () => {
   it('GET /templates отдаёт шаблоны без схем', async () => {
     const { req } = await setup();
     const res = await req('GET', '/api/v1/templates');
-    expect(res.json().templates.map((x: { key: string }) => x.key)).toEqual(['computer-club', 'general']);
+    expect(res.json().templates.map((x: { key: string }) => x.key)).toEqual(['computer-club', 'workshop', 'general']);
     for (const tpl of res.json().templates) {
       expect(Object.keys(tpl).sort()).toEqual(['defaultAccounts', 'integrations', 'key', 'name', 'paramsUi']);
     }

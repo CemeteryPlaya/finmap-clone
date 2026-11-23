@@ -9,7 +9,7 @@ import {
   type StockDocList,
   type StockDocType,
   type StockDocUpdate,
-  type WriteoffReason,
+  type StockDocReason,
 } from '../../../shared/schemas/stock';
 import { formatQty, isWholeUnit, qtyError, QTY_SCALE, UNIT_LABELS, WHOLE_UNIT_ERROR } from '../../../shared/stock-qty';
 import type { Db, Executor } from '../../db/client';
@@ -81,7 +81,22 @@ export interface DocSaveResult {
   impact: DocImpact;
 }
 
+/** Чей документ: создан «Производством», в общем списке только виден (спецификация 2026-11-24-workshop, §6). */
+export interface DocSource {
+  source: 'workshop';
+  sourceRef: string;
+}
+
+/** Документ «Производства»: причина может быть системной. */
+export type SystemDocCreate = Omit<StockDocCreate, 'reason' | 'dryRun'> & { reason: StockDocReason | null };
+
 export interface StockDocsService {
+  /** Документы «Производства»: те же проверки и пересчёт; внутри транзакции вызывающего — точка сохранения. */
+  createFor(companyId: number, input: SystemDocCreate, userId: number, src: DocSource): Promise<StockDocDto>;
+  updateFor(companyId: number, id: number, patch: { at?: string; lines?: SystemDocCreate['lines']; counterpartyId?: number | null }, userId: number): Promise<StockDocDto>;
+  removeFor(companyId: number, id: number, userId: number): Promise<void>;
+  /** Проведённая инвентаризация «Производства». */
+  countFor(companyId: number, input: { at: string; warehouseId: number; comment: string; lines: CountLine[] }, userId: number, src: DocSource): Promise<StockDocDto>;
   list(companyId: number, q: StockDocList): Promise<{ docs: StockDocListItem[]; hasMore: boolean }>;
   get(companyId: number, id: number): Promise<StockDocDto>;
   create(companyId: number, input: StockDocCreate, userId: number): Promise<DocSaveResult>;
@@ -111,7 +126,7 @@ interface Draft {
   /** Склад-получатель перемещения; у других типов — null. */
   toWarehouseId: number | null;
   counterpartyId: number | null;
-  reason: WriteoffReason | null;
+  reason: StockDocReason | null;
   comment: string | null;
   lines: { itemId: number; qty: number; amount: number | null }[];
 }
@@ -124,6 +139,11 @@ class DryRun extends Error {
 }
 
 const invalid = (fields: Record<string, string>) => new AppError(400, 'VALIDATION', 'Проверьте заполнение полей', fields);
+const WORKSHOP_DOC = 'Документ создан производством — измените его в смене';
+/** Документ «Производства» меняется только из смены. */
+function assertNotWorkshop(row: StockDocRow): void {
+  if (row.source === 'workshop') throw new AppError(422, 'WORKSHOP_DOC', WORKSHOP_DOC);
+}
 const NO_IMPACT: DocImpact = { sales: 0, writeoffs: 0, since: null };
 
 export function createStockDocsService(d: { db: Db; audit: AuditService; timezone: string; now?: () => Date }): StockDocsService {
@@ -356,7 +376,8 @@ export function createStockDocsService(d: { db: Db; audit: AuditService; timezon
       const { result, sigs } = await buildGroup(tx, companyId, g);
       for (const s of sigs.values()) {
         // ручное списание, перемещение и недостача требуют остатка всегда (§5.3, решения 3 и 6)
-        if (s.type !== 'sale' && s.uncovered > 0) {
+        // замес без материала разрешён с предупреждением: на складе — «Нет партии» (спецификация 2026-11-24-workshop, §6)
+        if (s.type !== 'sale' && s.uncovered > 0 && !(s.type === 'writeoff' && (await isProduction(tx, s.docId)))) {
           const item = (await first(tx.select().from(stockItems).where(eq(stockItems.id, g.itemId))))!;
           const available = result.outs.get(s.lineId)!.available;
           throw new AppError(
@@ -375,6 +396,10 @@ export function createStockDocsService(d: { db: Db; audit: AuditService; timezon
     const sales = changed.sale.size;
     const writeoffs = changed.loss.size;
     return sales + writeoffs === 0 ? NO_IMPACT : { sales, writeoffs, since: sinceAt };
+  }
+
+  async function isProduction(ex: Executor, docId: number): Promise<boolean> {
+    return (await first(ex.select({ reason: stockDocs.reason }).from(stockDocs).where(eq(stockDocs.id, docId))))?.reason === 'production';
   }
 
   /** Транзакция записи; пробный расчёт откатывается исключением DryRun. */
@@ -411,7 +436,156 @@ export function createStockDocsService(d: { db: Db; audit: AuditService; timezon
     return draft.lines.flatMap((l) => (parts.get(l.itemId) ?? [l.itemId]).flatMap((itemId) => whs.map((warehouseId) => ({ warehouseId, itemId }))));
   }
 
+  async function createDoc(companyId: number, input: SystemDocCreate, userId: number, dryRun: boolean, src?: DocSource): Promise<DocSaveResult> {
+    await requireCompany(db, companyId, { writable: true });
+    return run(dryRun, async (tx, record) => {
+      const draft = await check(
+        tx,
+        companyId,
+        {
+          type: input.type,
+          at: input.at,
+          warehouseId: input.warehouseId,
+          toWarehouseId: input.toWarehouseId,
+          counterpartyId: input.counterpartyId,
+          reason: input.reason,
+          comment: input.comment ?? null,
+          lines: input.lines,
+        },
+        null,
+      );
+      const t = now().toISOString();
+      const number = await nextNumber(tx, companyId, draft.type);
+      const [row] = await tx
+        .insert(stockDocs)
+        .values({
+          companyId,
+          type: draft.type,
+          number,
+          at: draft.at,
+          warehouseId: draft.warehouseId,
+          toWarehouseId: draft.toWarehouseId,
+          counterpartyId: draft.counterpartyId,
+          reason: draft.reason,
+          status: 'posted',
+          source: src?.source ?? 'manual',
+          sourceRef: src?.sourceRef ?? null,
+          comment: draft.comment,
+          createdBy: userId,
+          createdAt: t,
+          updatedAt: t,
+          version: 1,
+        })
+        .returning();
+      if (!row) throw new Error('stock_docs: вставка не вернула строку');
+      const impact = await rebuild(tx, companyId, await pairsOf(tx, draft), row.id, draft.at, () => insertLines(tx, row.id, draft.lines));
+      await record({ companyId, userId, entity: 'stock_doc', entityId: row.id, action: 'create', diff: { number, ...draft } });
+      return { doc: await dtoOf(tx, row), impact };
+    });
+  }
+
+  async function updateDoc(companyId: number, id: number, patch: StockDocUpdate, userId: number, internal: boolean): Promise<DocSaveResult> {
+    await requireCompany(db, companyId, { writable: true });
+    return run(patch.dryRun, async (tx, record) => {
+      const current = await requireRow(tx, companyId, id);
+      if (current.deletedAt) throw new AppError(409, 'VERSION_CONFLICT', 'Документ удалён — обновите страницу');
+      if (!internal) assertNotWorkshop(current);
+      if (patch.version !== current.version) throw new AppError(409, 'VERSION_CONFLICT', 'Документ изменён другим пользователем');
+      if (current.type === 'count') {
+        // у инвентаризации своё тело правки: маршрут вызывает updateCount (R15)
+        throw new AppError(422, 'VALIDATION', 'Этот документ изменить нельзя');
+      }
+      const currentDto = await dtoOf(tx, current);
+      const prev = draftOf(currentDto);
+      const next: Draft = {
+        ...prev,
+        ...(patch.at !== undefined ? { at: patch.at } : {}),
+        ...(patch.warehouseId !== undefined ? { warehouseId: patch.warehouseId } : {}),
+        ...(patch.toWarehouseId !== undefined ? { toWarehouseId: patch.toWarehouseId } : {}),
+        ...(patch.counterpartyId !== undefined ? { counterpartyId: patch.counterpartyId } : {}),
+        ...(patch.reason !== undefined ? { reason: patch.reason } : {}),
+        ...(patch.comment !== undefined ? { comment: patch.comment } : {}),
+        ...(patch.lines !== undefined ? { lines: patch.lines } : {}),
+      };
+      const draft = await check(tx, companyId, next, prev);
+      // поставщика поступления с оплатами менять нельзя: оплаты проведены расходами на прежнего контрагента (удалённые расходы не считаются)
+      if (draft.counterpartyId !== prev.counterpartyId && (await docPayments(tx, id)).length > 0) {
+        throw new AppError(422, 'STOCK_DOC_HAS_PAYMENTS', 'У поступления есть оплаты — сначала снимите их в расходах');
+      }
+      const changes = changedFields(prev, draft);
+      if (!changes) return { doc: currentDto, impact: NO_IMPACT };
+      const sinceAt = draft.at < prev.at ? draft.at : prev.at;
+      const impact = await rebuild(tx, companyId, [...(await pairsOf(tx, prev)), ...(await pairsOf(tx, draft))], id, sinceAt, async () => {
+        const [updated] = await tx
+          .update(stockDocs)
+          .set({
+            at: draft.at,
+            warehouseId: draft.warehouseId,
+            toWarehouseId: draft.toWarehouseId,
+            counterpartyId: draft.counterpartyId,
+            reason: draft.reason,
+            comment: draft.comment,
+            updatedAt: now().toISOString(),
+            version: current.version + 1,
+          })
+          .where(and(eq(stockDocs.id, id), eq(stockDocs.version, current.version)))
+          .returning({ id: stockDocs.id });
+        if (!updated) throw new AppError(409, 'VERSION_CONFLICT', 'Документ изменён другим пользователем');
+        await tx.delete(stockDocLines).where(eq(stockDocLines.docId, id));
+        await insertLines(tx, id, draft.lines);
+      });
+      await record({ companyId, userId, entity: 'stock_doc', entityId: id, action: 'update', diff: { number: current.number, type: current.type, ...changes } });
+      return { doc: await dtoOf(tx, await requireRow(tx, companyId, id)), impact };
+    });
+  }
+
+  async function removeDoc(companyId: number, id: number, userId: number, dryRun: boolean, internal: boolean): Promise<DocSaveResult> {
+    await requireCompany(db, companyId, { writable: true });
+    return run(dryRun, async (tx, record) => {
+      const current = await requireRow(tx, companyId, id);
+      if (!internal) assertNotWorkshop(current);
+      if (current.deletedAt) return { doc: await dtoOf(tx, current), impact: NO_IMPACT };
+      const dto = await dtoOf(tx, current);
+      const markDeleted = async () => {
+        await tx.update(stockDocs).set({ deletedAt: now().toISOString(), updatedAt: now().toISOString(), version: current.version + 1 }).where(eq(stockDocs.id, id));
+      };
+      // черновик инвентаризации в FIFO не участвует — пересчитывать нечего (решение 6)
+      let impact = NO_IMPACT;
+      if (current.type === 'count' && current.status === 'draft') await markDeleted();
+      else impact = await rebuild(tx, companyId, await pairsOf(tx, draftOf(dto)), id, current.at, markDeleted);
+      await record({ companyId, userId, entity: 'stock_doc', entityId: id, action: 'delete', diff: { number: current.number, type: current.type, at: current.at, total: dto.total } });
+      return { doc: await dtoOf(tx, await requireRow(tx, companyId, id)), impact };
+    });
+  }
+
   const svc: StockDocsService = {
+    async createFor(companyId, input, userId, src) {
+      return (await createDoc(companyId, input, userId, false, src)).doc!;
+    },
+
+    async updateFor(companyId, id, patch, userId) {
+      const current = await requireRow(db, companyId, id);
+      return (await updateDoc(companyId, id, { ...patch, version: current.version, dryRun: false }, userId, true)).doc!;
+    },
+
+    async removeFor(companyId, id, userId) {
+      await removeDoc(companyId, id, userId, false, true);
+    },
+
+    countFor(companyId, input, userId, src) {
+      return mutate(
+        db,
+        audit,
+        async (tx) => {
+          const draft = await svc.createCount(companyId, { type: 'count', at: input.at, warehouseId: input.warehouseId, comment: input.comment, lines: input.lines, fill: false }, userId);
+          const posted = await svc.post(companyId, draft.id, draft.version, userId);
+          await tx.update(stockDocs).set({ source: src.source, sourceRef: src.sourceRef }).where(eq(stockDocs.id, draft.id));
+          return { ...posted, ...src };
+        },
+        { behavior: 'immediate' },
+      );
+    },
+
     async list(companyId, q) {
       await requireCompany(db, companyId);
       const conds: SQL[] = [eq(stockDocs.companyId, companyId), isNull(stockDocs.deletedAt)];
@@ -451,124 +625,9 @@ export function createStockDocsService(d: { db: Db; audit: AuditService; timezon
       return dtoOf(db, await requireRow(db, companyId, id));
     },
 
-    async create(companyId, input, userId) {
-      await requireCompany(db, companyId, { writable: true });
-      return run(input.dryRun, async (tx, record) => {
-        const draft = await check(
-          tx,
-          companyId,
-          {
-            type: input.type,
-            at: input.at,
-            warehouseId: input.warehouseId,
-            toWarehouseId: input.toWarehouseId,
-            counterpartyId: input.counterpartyId,
-            reason: input.reason,
-            comment: input.comment ?? null,
-            lines: input.lines,
-          },
-          null,
-        );
-        const t = now().toISOString();
-        const number = await nextNumber(tx, companyId, draft.type);
-        const [row] = await tx
-          .insert(stockDocs)
-          .values({
-            companyId,
-            type: draft.type,
-            number,
-            at: draft.at,
-            warehouseId: draft.warehouseId,
-            toWarehouseId: draft.toWarehouseId,
-            counterpartyId: draft.counterpartyId,
-            reason: draft.reason,
-            status: 'posted',
-            source: 'manual',
-            comment: draft.comment,
-            createdBy: userId,
-            createdAt: t,
-            updatedAt: t,
-            version: 1,
-          })
-          .returning();
-        if (!row) throw new Error('stock_docs: вставка не вернула строку');
-        const impact = await rebuild(tx, companyId, await pairsOf(tx, draft), row.id, draft.at, () => insertLines(tx, row.id, draft.lines));
-        await record({ companyId, userId, entity: 'stock_doc', entityId: row.id, action: 'create', diff: { number, ...draft } });
-        return { doc: await dtoOf(tx, row), impact };
-      });
-    },
-
-    async update(companyId, id, patch, userId) {
-      await requireCompany(db, companyId, { writable: true });
-      return run(patch.dryRun, async (tx, record) => {
-        const current = await requireRow(tx, companyId, id);
-        if (current.deletedAt) throw new AppError(409, 'VERSION_CONFLICT', 'Документ удалён — обновите страницу');
-        if (patch.version !== current.version) throw new AppError(409, 'VERSION_CONFLICT', 'Документ изменён другим пользователем');
-        if (current.type === 'count') {
-          // у инвентаризации своё тело правки: маршрут вызывает updateCount (R15)
-          throw new AppError(422, 'VALIDATION', 'Этот документ изменить нельзя');
-        }
-        const currentDto = await dtoOf(tx, current);
-        const prev = draftOf(currentDto);
-        const next: Draft = {
-          ...prev,
-          ...(patch.at !== undefined ? { at: patch.at } : {}),
-          ...(patch.warehouseId !== undefined ? { warehouseId: patch.warehouseId } : {}),
-          ...(patch.toWarehouseId !== undefined ? { toWarehouseId: patch.toWarehouseId } : {}),
-          ...(patch.counterpartyId !== undefined ? { counterpartyId: patch.counterpartyId } : {}),
-          ...(patch.reason !== undefined ? { reason: patch.reason } : {}),
-          ...(patch.comment !== undefined ? { comment: patch.comment } : {}),
-          ...(patch.lines !== undefined ? { lines: patch.lines } : {}),
-        };
-        const draft = await check(tx, companyId, next, prev);
-        // поставщика поступления с оплатами менять нельзя: оплаты проведены расходами на прежнего контрагента (удалённые расходы не считаются)
-        if (draft.counterpartyId !== prev.counterpartyId && (await docPayments(tx, id)).length > 0) {
-          throw new AppError(422, 'STOCK_DOC_HAS_PAYMENTS', 'У поступления есть оплаты — сначала снимите их в расходах');
-        }
-        const changes = changedFields(prev, draft);
-        if (!changes) return { doc: currentDto, impact: NO_IMPACT };
-        const sinceAt = draft.at < prev.at ? draft.at : prev.at;
-        const impact = await rebuild(tx, companyId, [...(await pairsOf(tx, prev)), ...(await pairsOf(tx, draft))], id, sinceAt, async () => {
-          const [updated] = await tx
-            .update(stockDocs)
-            .set({
-              at: draft.at,
-              warehouseId: draft.warehouseId,
-              toWarehouseId: draft.toWarehouseId,
-              counterpartyId: draft.counterpartyId,
-              reason: draft.reason,
-              comment: draft.comment,
-              updatedAt: now().toISOString(),
-              version: current.version + 1,
-            })
-            .where(and(eq(stockDocs.id, id), eq(stockDocs.version, current.version)))
-            .returning({ id: stockDocs.id });
-          if (!updated) throw new AppError(409, 'VERSION_CONFLICT', 'Документ изменён другим пользователем');
-          await tx.delete(stockDocLines).where(eq(stockDocLines.docId, id));
-          await insertLines(tx, id, draft.lines);
-        });
-        await record({ companyId, userId, entity: 'stock_doc', entityId: id, action: 'update', diff: { number: current.number, type: current.type, ...changes } });
-        return { doc: await dtoOf(tx, await requireRow(tx, companyId, id)), impact };
-      });
-    },
-
-    async remove(companyId, id, userId, opts = {}) {
-      await requireCompany(db, companyId, { writable: true });
-      return run(opts.dryRun === true, async (tx, record) => {
-        const current = await requireRow(tx, companyId, id);
-        if (current.deletedAt) return { doc: await dtoOf(tx, current), impact: NO_IMPACT };
-        const dto = await dtoOf(tx, current);
-        const markDeleted = async () => {
-          await tx.update(stockDocs).set({ deletedAt: now().toISOString(), updatedAt: now().toISOString(), version: current.version + 1 }).where(eq(stockDocs.id, id));
-        };
-        // черновик инвентаризации в FIFO не участвует — пересчитывать нечего (решение 6)
-        let impact = NO_IMPACT;
-        if (current.type === 'count' && current.status === 'draft') await markDeleted();
-        else impact = await rebuild(tx, companyId, await pairsOf(tx, draftOf(dto)), id, current.at, markDeleted);
-        await record({ companyId, userId, entity: 'stock_doc', entityId: id, action: 'delete', diff: { number: current.number, type: current.type, at: current.at, total: dto.total } });
-        return { doc: await dtoOf(tx, await requireRow(tx, companyId, id)), impact };
-      });
-    },
+    create: (companyId, input, userId) => createDoc(companyId, input, userId, input.dryRun),
+    update: (companyId, id, patch, userId) => updateDoc(companyId, id, patch, userId, false),
+    remove: (companyId, id, userId, opts = {}) => removeDoc(companyId, id, userId, opts.dryRun === true, false),
 
     async typeOf(companyId, id) {
       await requireCompany(db, companyId);

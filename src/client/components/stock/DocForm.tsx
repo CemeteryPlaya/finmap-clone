@@ -119,7 +119,9 @@ function DocEditor(p: {
 }) {
   const currency = getCurrency(p.company.baseCurrency);
   const clock = useNow(p.timeZone);
-  const readOnly = p.company.archivedAt !== null;
+  // документ «Производства» меняется только из смены (спецификация 2026-11-24-workshop, §6)
+  const fromWorkshop = p.doc?.source === 'workshop';
+  const readOnly = p.company.archivedAt !== null || fromWorkshop;
   const itemInfo = new Map<number, ItemInfo>(p.items.map((i) => [i.id, { id: i.id, unit: i.unit, prices: i.prices }]));
   const itemById = new Map(p.items.map((i) => [i.id, i]));
   const [doc, setDoc] = useState(p.doc);
@@ -391,7 +393,7 @@ function DocEditor(p: {
   return (
     <>
       <form ref={formRef} noValidate onSubmit={onSubmit} aria-label="Документ склада" className="grid grid-cols-[minmax(0,1fr)] gap-4">
-        {readOnly && <p className={`${noticeClass} mb-0`}>Компания в архиве — изменения недоступны.</p>}
+        {readOnly && <p className={`${noticeClass} mb-0`}>{fromWorkshop ? 'Документ создан производством — измените его в смене.' : 'Компания в архиве — изменения недоступны.'}</p>}
         {doc?.deletedAt && <p className={`${noticeClass} mb-0`}>Документ удалён.</p>}
         <fieldset disabled={pending || readOnly} className="contents">
           <div className="grid gap-4 md:grid-cols-2">

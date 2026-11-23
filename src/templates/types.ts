@@ -35,6 +35,8 @@ export interface BusinessTemplate {
   categories: { income: CategoryNode[]; expense: CategoryNode[] };
   defaultAccounts: { name: string; currency?: string }[];
   integrations: string[];
+  /** Склад создаётся вместе с проектом (цех). */
+  stock?: 'workshop';
   /** Дашборды и плитки «Обзора» шаблона (спецификация «Аналитика клуба», §9); без них группы в «Аналитике» нет. */
   analytics?: { dashboards: readonly DashboardDef[]; tiles: readonly TileDef[] };
   /**

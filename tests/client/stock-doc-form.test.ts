@@ -184,7 +184,7 @@ describe('draftFromDoc', () => {
       warehouseId: 7,
       toWarehouseId: null,
       counterpartyId: 3,
-      reason: null,
+      source: 'manual', reason: null,
       comment: 'смена',
       version: 2,
       status: 'posted',

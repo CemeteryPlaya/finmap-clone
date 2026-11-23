@@ -2,14 +2,15 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { todayInTimezone } from '../../../shared/dates';
 import { cleanName } from '../../../shared/text';
 import { getTemplate } from '../../../templates';
+import { WORKSHOP_INCOME_REF } from '../../../templates/workshop';
 import type { BusinessTemplate } from '../../../templates/types';
 import { ulower, type Db, type Executor } from '../../db/client';
 import { first } from '../../db/raw';
-import { accounts, projects } from '../../db/schema';
+import { accounts, categories, projects, stockWarehouses, workshopSettings } from '../../db/schema';
 import { AppError } from '../../errors';
 import type { AccountsService } from '../accounts/service';
 import { changedFields, mutate } from '../audit/mutate';
-import type { AuditService } from '../audit/service';
+import type { AuditEntry, AuditService } from '../audit/service';
 import type { CategoriesService } from '../categories/service';
 import type { CompaniesService } from '../companies/service';
 import { assertSameSet, isSameOrder } from '../dictionaries/order';
@@ -103,6 +104,27 @@ export function createProjectsService(d: {
     return row!;
   }
 
+  /** Цех (спецификация 2026-11-24-workshop, §4): склад с названием проекта и настройки — счета и категория шаблона. */
+  async function createWorkshop(
+    tx: Executor,
+    record: (entry: AuditEntry) => Promise<number>,
+    v: { companyId: number; projectId: number; name: string; accounts: number[]; userId: number },
+  ): Promise<void> {
+    const [wh] = await tx
+      .insert(stockWarehouses)
+      .values({ companyId: v.companyId, projectId: v.projectId, name: v.name, createdAt: now().toISOString() })
+      .returning({ id: stockWarehouses.id });
+    const category = await first(
+      tx
+        .select({ id: categories.id })
+        .from(categories)
+        .where(and(eq(categories.companyId, v.companyId), eq(categories.templateRef, WORKSHOP_INCOME_REF))),
+    );
+    const [cash, kaspi] = v.accounts;
+    await tx.insert(workshopSettings).values({ projectId: v.projectId, cashAccountId: cash ?? null, kaspiAccountId: kaspi ?? null, incomeCategoryId: category?.id ?? null });
+    await record({ companyId: v.companyId, userId: v.userId, entity: 'stock_warehouse', entityId: wh!.id, action: 'create', diff: { name: v.name, projectId: v.projectId } });
+  }
+
   async function assertNameFree(companyId: number, name: string, exceptId?: number): Promise<void> {
     const key = ulower(name.trim());
     const clash = (
@@ -132,15 +154,18 @@ export function createProjectsService(d: {
         const row = await insertProject(tx, { companyId, name, templateKey: template.key, templateParams: JSON.stringify(params) });
         const createdCategories = await d.categories.mergeTemplate(tx, companyId, template);
         const openedAt = todayInTimezone(d.timezone, now());
+        const created: number[] = [];
         for (const acc of template.defaultAccounts) {
-          await d.accounts.create(tx, {
+          const account = await d.accounts.create(tx, {
             companyId,
             projectId: row.id,
             name: acc.name.replaceAll('{project}', () => name),
             currency: acc.currency ?? company.baseCurrency,
             openedAt,
           });
+          created.push(account.id);
         }
+        if (template.stock === 'workshop') await createWorkshop(tx, record, { companyId, projectId: row.id, name, accounts: created, userId });
         const applied = { categories: createdCategories, accounts: template.defaultAccounts.length };
         await record({
           companyId,

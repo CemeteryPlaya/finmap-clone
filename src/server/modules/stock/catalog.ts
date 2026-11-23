@@ -7,7 +7,7 @@ import { formatQty, isWholeUnit, qtyError, type StockUnit } from '../../../share
 import { cleanName } from '../../../shared/text';
 import type { Db, Executor } from '../../db/client';
 import { first, one, rows as sqlRows } from '../../db/raw';
-import { stockComboParts, stockDocLines, stockItemGroups, stockItemPrices, stockItems } from '../../db/schema';
+import { stockComboParts, stockDocLines, stockItemGroups, stockItemPrices, stockItems, workshopRecipeLines } from '../../db/schema';
 import { AppError } from '../../errors';
 import { changedFields, mutate } from '../audit/mutate';
 import type { AuditService } from '../audit/service';
@@ -499,6 +499,14 @@ export function createStockCatalogService(d: { db: Db; audit: AuditService; time
       if (used > 0) throw new AppError(422, 'INVARIANT_9', 'По товару есть документы — его можно только перевести в архив');
       const combo = await comboUsing(id);
       if (combo) throw new AppError(422, 'INVARIANT_9', `Товар входит в комплект «${combo.name}» — уберите его из состава`);
+      const recipe = await first(
+        db
+          .select({ name: stockItems.name })
+          .from(workshopRecipeLines)
+          .innerJoin(stockItems, eq(stockItems.id, workshopRecipeLines.productId))
+          .where(eq(workshopRecipeLines.itemId, id)),
+      );
+      if (recipe) throw new AppError(422, 'INVARIANT_9', `Материал входит в рецептуру «${recipe.name}» — уберите его из состава`);
       await mutate(db, audit, async (tx, record) => {
         // удаление комплекта без документов удаляет и его состав (R3)
         await tx.delete(stockComboParts).where(eq(stockComboParts.comboId, id));

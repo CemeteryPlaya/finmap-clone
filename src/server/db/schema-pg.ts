@@ -38,6 +38,16 @@ const t = toPgTables({
   stockDocPostings: sqlite.stockDocPostings,
   analyticsIndicatorParts: sqlite.analyticsIndicatorParts,
   analyticsSettings: sqlite.analyticsSettings,
+  workshopSettings: sqlite.workshopSettings,
+  workshopMaterials: sqlite.workshopMaterials,
+  workshopProducts: sqlite.workshopProducts,
+  workshopRecipeLines: sqlite.workshopRecipeLines,
+  workshopShifts: sqlite.workshopShifts,
+  workshopBatches: sqlite.workshopBatches,
+  workshopOutputs: sqlite.workshopOutputs,
+  workshopMoves: sqlite.workshopMoves,
+  workshopPostings: sqlite.workshopPostings,
+  workshopOrders: sqlite.workshopOrders,
   senetConnections: sqlite.senetConnections,
   senetOffices: sqlite.senetOffices,
   senetShifts: sqlite.senetShifts,
@@ -96,6 +106,16 @@ export const stockDocPayments = t.stockDocPayments;
 export const stockDocPostings = t.stockDocPostings;
 export const analyticsIndicatorParts = t.analyticsIndicatorParts;
 export const analyticsSettings = t.analyticsSettings;
+export const workshopSettings = t.workshopSettings;
+export const workshopMaterials = t.workshopMaterials;
+export const workshopProducts = t.workshopProducts;
+export const workshopRecipeLines = t.workshopRecipeLines;
+export const workshopShifts = t.workshopShifts;
+export const workshopBatches = t.workshopBatches;
+export const workshopOutputs = t.workshopOutputs;
+export const workshopMoves = t.workshopMoves;
+export const workshopPostings = t.workshopPostings;
+export const workshopOrders = t.workshopOrders;
 export const senetConnections = t.senetConnections;
 export const senetOffices = t.senetOffices;
 export const senetShifts = t.senetShifts;

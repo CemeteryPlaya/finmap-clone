@@ -43,6 +43,16 @@ export let stockDocPayments = sqlite.stockDocPayments;
 export let stockDocPostings = sqlite.stockDocPostings;
 export let analyticsIndicatorParts = sqlite.analyticsIndicatorParts;
 export let analyticsSettings = sqlite.analyticsSettings;
+export let workshopSettings = sqlite.workshopSettings;
+export let workshopMaterials = sqlite.workshopMaterials;
+export let workshopProducts = sqlite.workshopProducts;
+export let workshopRecipeLines = sqlite.workshopRecipeLines;
+export let workshopShifts = sqlite.workshopShifts;
+export let workshopBatches = sqlite.workshopBatches;
+export let workshopOutputs = sqlite.workshopOutputs;
+export let workshopMoves = sqlite.workshopMoves;
+export let workshopPostings = sqlite.workshopPostings;
+export let workshopOrders = sqlite.workshopOrders;
 export let senetConnections = sqlite.senetConnections;
 export let senetOffices = sqlite.senetOffices;
 export let senetShifts = sqlite.senetShifts;
@@ -101,6 +111,16 @@ export const sqliteTables = {
   stockDocPostings: sqlite.stockDocPostings,
   analyticsIndicatorParts: sqlite.analyticsIndicatorParts,
   analyticsSettings: sqlite.analyticsSettings,
+  workshopSettings: sqlite.workshopSettings,
+  workshopMaterials: sqlite.workshopMaterials,
+  workshopProducts: sqlite.workshopProducts,
+  workshopRecipeLines: sqlite.workshopRecipeLines,
+  workshopShifts: sqlite.workshopShifts,
+  workshopBatches: sqlite.workshopBatches,
+  workshopOutputs: sqlite.workshopOutputs,
+  workshopMoves: sqlite.workshopMoves,
+  workshopPostings: sqlite.workshopPostings,
+  workshopOrders: sqlite.workshopOrders,
   senetConnections: sqlite.senetConnections,
   senetOffices: sqlite.senetOffices,
   senetShifts: sqlite.senetShifts,
@@ -160,6 +180,16 @@ export const pgTables = {
   stockDocPostings: pg.stockDocPostings,
   analyticsIndicatorParts: pg.analyticsIndicatorParts,
   analyticsSettings: pg.analyticsSettings,
+  workshopSettings: pg.workshopSettings,
+  workshopMaterials: pg.workshopMaterials,
+  workshopProducts: pg.workshopProducts,
+  workshopRecipeLines: pg.workshopRecipeLines,
+  workshopShifts: pg.workshopShifts,
+  workshopBatches: pg.workshopBatches,
+  workshopOutputs: pg.workshopOutputs,
+  workshopMoves: pg.workshopMoves,
+  workshopPostings: pg.workshopPostings,
+  workshopOrders: pg.workshopOrders,
   senetConnections: pg.senetConnections,
   senetOffices: pg.senetOffices,
   senetShifts: pg.senetShifts,
@@ -226,6 +256,16 @@ export function bindSchema(dialect: Dialect): void {
   stockDocPostings = pg.stockDocPostings as unknown as typeof sqlite.stockDocPostings;
   analyticsIndicatorParts = pg.analyticsIndicatorParts as unknown as typeof sqlite.analyticsIndicatorParts;
   analyticsSettings = pg.analyticsSettings as unknown as typeof sqlite.analyticsSettings;
+  workshopSettings = pg.workshopSettings as unknown as typeof sqlite.workshopSettings;
+  workshopMaterials = pg.workshopMaterials as unknown as typeof sqlite.workshopMaterials;
+  workshopProducts = pg.workshopProducts as unknown as typeof sqlite.workshopProducts;
+  workshopRecipeLines = pg.workshopRecipeLines as unknown as typeof sqlite.workshopRecipeLines;
+  workshopShifts = pg.workshopShifts as unknown as typeof sqlite.workshopShifts;
+  workshopBatches = pg.workshopBatches as unknown as typeof sqlite.workshopBatches;
+  workshopOutputs = pg.workshopOutputs as unknown as typeof sqlite.workshopOutputs;
+  workshopMoves = pg.workshopMoves as unknown as typeof sqlite.workshopMoves;
+  workshopPostings = pg.workshopPostings as unknown as typeof sqlite.workshopPostings;
+  workshopOrders = pg.workshopOrders as unknown as typeof sqlite.workshopOrders;
   senetConnections = pg.senetConnections as unknown as typeof sqlite.senetConnections;
   senetOffices = pg.senetOffices as unknown as typeof sqlite.senetOffices;
   senetShifts = pg.senetShifts as unknown as typeof sqlite.senetShifts;

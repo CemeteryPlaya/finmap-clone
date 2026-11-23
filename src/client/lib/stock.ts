@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { StockDocType, StockItemStat, StockLists, StockPrices, StockTotals, WriteoffReason } from '../../shared/schemas/stock';
+import type { StockDocType, StockItemStat, StockLists, StockPrices, StockTotals, StockDocReason } from '../../shared/schemas/stock';
 import type { StockUnit } from '../../shared/stock-qty';
 import type { PricePoint } from '../../shared/stock-price';
 import { invalidateAnalytics } from './analytics';
@@ -83,7 +83,9 @@ export interface StockDocListItem {
   /** Склад-получатель перемещения; у других типов — null. */
   toWarehouseId: number | null;
   counterpartyId: number | null;
-  reason: WriteoffReason | null;
+  reason: StockDocReason | null;
+  /** Чей документ: `workshop` — из «Производства», здесь только для просмотра. */
+  source: 'manual' | 'senet' | 'import' | 'workshop';
   comment: string | null;
   version: number;
   /** Черновик бывает только у инвентаризации. */

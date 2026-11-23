@@ -10,7 +10,7 @@ function refsOf(nodes: CategoryNode[]): string[] {
 
 describe('шаблоны', () => {
   it('есть general и computer-club', () => {
-    expect(TEMPLATES.map((t) => t.key)).toEqual(['computer-club', 'general']);
+    expect(TEMPLATES.map((t) => t.key)).toEqual(['computer-club', 'workshop', 'general']);
     expect(getTemplate('computer-club')?.name).toBe('Компьютерный клуб');
     expect(getTemplate('general')?.name).toBe('Общий');
     expect(getTemplate('nope')).toBeUndefined();

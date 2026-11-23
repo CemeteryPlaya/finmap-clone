@@ -1,7 +1,7 @@
 import { getCurrency } from '../../shared/currencies';
 import { formatMoney, MONEY_SCREEN } from '../../shared/money';
 import { formatDateRu, isValidDate, parseTimeInput, timeOfDay, todayInTimezone } from '../../shared/dates';
-import type { StockDocType, WriteoffReason } from '../../shared/schemas/stock';
+import { isManualReason, type StockDocType, type WriteoffReason } from '../../shared/schemas/stock';
 import { lineAmount, parseQty, qtyInputText, unitPrice, type StockUnit } from '../../shared/stock-qty';
 import { priceAt, type PricePoint } from '../../shared/stock-price';
 import { parseAmountText } from './amount-input';
@@ -274,7 +274,7 @@ export function draftFromDoc(doc: StockDoc, items: ReadonlyMap<number, ItemInfo>
     warehouseId: doc.warehouseId,
     toWarehouseId: doc.toWarehouseId,
     counterpartyId: doc.counterpartyId,
-    reason: doc.reason,
+    reason: isManualReason(doc.reason) ? doc.reason : null,
     paidDate: dayOf(doc.at, timeZone),
     paidDateSet: true,
     paidTime: timeOfDay(doc.at, timeZone),

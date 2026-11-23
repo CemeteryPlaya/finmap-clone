@@ -155,6 +155,13 @@
       "when": 1795470300416,
       "tag": "0021_access_role",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1795470840050,
+      "tag": "0022_workshop",
+      "breakpoints": true
     }
   ]
 }

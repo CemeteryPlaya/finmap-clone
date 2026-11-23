@@ -26,7 +26,13 @@ export const STOCK_DOC_PREFIX: Record<StockDocType, string> = { receipt: 'П', s
 
 export const WRITEOFF_REASONS = ['defect', 'spoiled', 'own_use', 'other'] as const;
 export type WriteoffReason = (typeof WRITEOFF_REASONS)[number];
-export const WRITEOFF_REASON_LABELS: Record<WriteoffReason, string> = {
+/** Причины списаний, которые создаёт «Производство»; в ручной форме их нет (спецификация 2026-11-24-workshop, §6). */
+export const SYSTEM_WRITEOFF_REASONS = ['production', 'replacement'] as const;
+export type StockDocReason = WriteoffReason | (typeof SYSTEM_WRITEOFF_REASONS)[number];
+export const isManualReason = (r: StockDocReason | null): r is WriteoffReason | null => r !== 'production' && r !== 'replacement';
+export const WRITEOFF_REASON_LABELS: Record<StockDocReason, string> = {
+  production: 'Производство',
+  replacement: 'Замена по возврату',
   defect: 'Брак',
   spoiled: 'Испорчено',
   own_use: 'Для своих нужд',
