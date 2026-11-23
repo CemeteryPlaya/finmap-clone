@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidDate } from '../dates';
+import { addDays, isValidDate } from '../dates';
 import { QTY_MAX, STOCK_UNITS } from '../stock-qty';
 import { nameField } from '../text';
 import { targetError } from '../workshop/cost';
@@ -114,9 +114,12 @@ export const workshopPaidSchema = z.object({ payment: z.enum(['kaspi', 'cash']) 
 export const workshopOrderSchema = z.object({ date, productId: id, packs: positiveQty, who: note(100).default(null) });
 export const workshopOrderQuerySchema = z.object({ date });
 
+/** Наибольший период отчёта: каждая смена считается отдельно. */
+export const WORKSHOP_REPORT_DAYS = 92;
 export const workshopReportQuerySchema = z
   .object({ shift: z.coerce.number().int().positive().optional(), from: date.optional(), to: date.optional() })
   .refine((q) => q.shift !== undefined || (q.from !== undefined && q.to !== undefined), 'Укажите смену или период')
-  .refine((q) => q.from === undefined || q.to === undefined || q.from <= q.to, 'Начало периода позже конца');
+  .refine((q) => q.from === undefined || q.to === undefined || q.from <= q.to, 'Начало периода позже конца')
+  .refine((q) => q.from === undefined || q.to === undefined || addDays(q.from, WORKSHOP_REPORT_DAYS) >= q.to, `Период — не длиннее ${WORKSHOP_REPORT_DAYS} дней`);
 export type WorkshopReportQuery = z.infer<typeof workshopReportQuerySchema>;
 export const workshopShiftsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(30) });

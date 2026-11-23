@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useOutletContext } from 'react-router';
 import { formatMoney, MONEY_SCREEN } from '../../../shared/money';
 import { formatBp } from '../../../shared/percent';
-import { formatQty, qtyInputText, QTY_SCALE, STOCK_UNITS, UNIT_LABELS, type StockUnit } from '../../../shared/stock-qty';
+import { qtyInputText, QTY_SCALE, STOCK_UNITS, UNIT_LABELS, type StockUnit } from '../../../shared/stock-qty';
 import { batchMaterials, materialCost, overheadOf, packCost, priceForMargin, SHARE_KEYS, SHARE_LABELS, shares, taxOf, wageOf, type PriceOf, type ShareKey } from '../../../shared/workshop/cost';
 import type { MaterialDto, ProductDto } from '../../../shared/workshop/types';
 import { Field } from '../../components/Field';
@@ -355,7 +355,7 @@ function ProductEditor(props: { product: ProductDto | null; materials: MaterialD
               </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              {number('norm', `Норма: пачек с 1 ${base}`, undefined, 'normQty')}
+              {number('norm', `Норма пачек на 1 ${base}`, undefined, 'normQty')}
               {number('tolerance', 'Допуск, %', 'Расхождение больше — красным', 'toleranceBp')}
               {number('wage', `Зарплата за 1 ${base}, ₸`)}
               {number('price', 'Цена продажи пачки, ₸', 'Действует с сегодняшнего дня')}
@@ -426,7 +426,7 @@ function ProductEditor(props: { product: ProductDto | null; materials: MaterialD
               <p className="mb-2 font-semibold">Подобрать цену</p>
               <div className="flex flex-wrap items-end gap-4">
                 <Field label="Хочу маржу, %" className="w-32">
-                  {(c) => <NumberInput {...c} value={margin} onChange={setMargin} className={`${inputClass} bg-card`} />}
+                  {(c) => <NumberInput {...c} value={margin} onChange={setMargin} className={`${inputClass} bg-card!`} />}
                 </Field>
                 <p role="status" className="pb-2">
                   {suggested === undefined ? (
@@ -440,7 +440,7 @@ function ProductEditor(props: { product: ProductDto | null; materials: MaterialD
                   )}
                 </p>
                 {typeof suggested === 'number' && (
-                  <button type="button" onClick={() => set({ price: amountInputText(Math.ceil(suggested / 100) * 100, 2) })} className={`${btnSmall} mb-1 min-h-11 bg-card`}>
+                  <button type="button" onClick={() => set({ price: amountInputText(Math.ceil(suggested / 100) * 100, 2) })} className={`${btnSmall} mb-1 min-h-11 bg-card!`}>
                     Подставить
                   </button>
                 )}
@@ -448,7 +448,7 @@ function ProductEditor(props: { product: ProductDto | null; materials: MaterialD
             </div>
             {p && (
               <p className="text-sm text-muted">
-                Норма 1 {base} — {formatQty(p.normQty)} пачек. Факт по сменам — во вкладке «Отчёты».
+                План — по рецептуре и последним ценам. Факт по сменам — во вкладке «Отчёты».
               </p>
             )}
           </div>

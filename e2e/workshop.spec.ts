@@ -77,7 +77,7 @@ test('производство: цех → закуп → изделие → з�
   await product.getByLabel('В пачке').fill('10 шт');
   await product.getByLabel('Материал 1', { exact: true }).selectOption({ label: 'Мука' });
   await product.getByLabel('Кол-во, кг').fill('50');
-  await product.getByLabel('Норма: пачек с 1 мешок').fill('33');
+  await product.getByLabel('Норма пачек на 1 мешок').fill('33');
   await product.getByLabel('Допуск, %').fill('5');
   await product.getByLabel('Зарплата за 1 мешок, ₸').fill('2000');
   await product.getByLabel('Цена продажи пачки, ₸').fill('700');

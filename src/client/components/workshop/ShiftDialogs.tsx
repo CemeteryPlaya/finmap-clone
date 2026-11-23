@@ -464,7 +464,7 @@ export function CloseDialog(p: ShiftDialogProps) {
               <label htmlFor={`count-${r.productId}`}>
                 {r.name}, по учёту {formatQty(r.left)}
               </label>
-              <NumberInput id={`count-${r.productId}`} aria-invalid={local[r.productId] ? true : undefined} value={values[r.productId] ?? ''} onChange={(v) => setValues((x) => ({ ...x, [r.productId]: v }))} className={`${inputClass} bg-card text-right font-bold`} />
+              <NumberInput id={`count-${r.productId}`} aria-invalid={local[r.productId] ? true : undefined} value={values[r.productId] ?? ''} onChange={(v) => setValues((x) => ({ ...x, [r.productId]: v }))} className={`${inputClass} bg-card! text-right font-bold`} />
               {local[r.productId] && <span className="col-span-2 text-sm text-expense-strong">{local[r.productId]}</span>}
             </div>
           ))}

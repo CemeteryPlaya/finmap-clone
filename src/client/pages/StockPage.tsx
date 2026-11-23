@@ -47,7 +47,9 @@ export function StockPage() {
       </section>
     );
   }
-  const list = warehouses.data;
+  // склады цехов — в «Производстве»; по прямой ссылке (?warehouse=) склад цеха открывается
+  const linked = warehouseParam(search, warehouses.data);
+  const list = warehouses.data.filter((w) => !w.workshop || w.id === linked);
   const fromUrl = warehouseParam(search, list);
   const warehouse = effectiveWarehouse(fromUrl, list);
   // «Все склады» — только у «Аналитики» (§8): остатки и документы считаются по одному складу

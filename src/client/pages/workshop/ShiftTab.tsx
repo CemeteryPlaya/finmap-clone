@@ -132,9 +132,8 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p>
-          <strong>Смена {formatDateRu(shift.labelDate)}</strong>{' '}
           <span className="text-muted">
-            открыта {formatDateTime(shift.openedAt, tz)}, {shift.openedByName}
+            Открыта {formatDateTime(shift.openedAt, tz)}, {shift.openedByName}
             {shift.closedAt && `; закрыта ${formatDateTime(shift.closedAt, tz)}, ${shift.closedByName}`}
           </span>
         </p>
@@ -161,7 +160,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
               ['Внутренний расход', { kind: 'internal', move: null }],
             ] as [string, Open][]
           ).map(([label, next], i) => (
-            <button key={label} type="button" aria-haspopup="dialog" onClick={() => show(next)} className={`min-h-12 rounded-xl px-5 font-semibold ${i < 3 ? 'bg-ink text-white hover:brightness-125' : 'bg-field text-ink hover:brightness-95'}`}>
+            <button key={label} type="button" aria-haspopup="dialog" onClick={() => show(next)} className={`min-h-12 rounded-xl px-5 font-semibold ${i === 4 ? 'max-sm:col-span-2' : ''} ${i < 3 ? 'bg-ink text-white hover:brightness-125' : 'bg-field text-ink hover:brightness-95'}`}>
               {label}
             </button>
           ))}
@@ -303,7 +302,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                   m.payment === 'later' && !m.paid && !readOnly ? (
                     <span className="flex gap-2">
                       {(['kaspi', 'cash'] as const).map((k) => (
-                        <button key={k} type="button" disabled={pending} onClick={() => void act(`/moves/${m.id}/paid`, { payment: k })} className={`${btnSmall} min-h-11 bg-card`}>
+                        <button key={k} type="button" disabled={pending} onClick={() => void act(`/moves/${m.id}/paid`, { payment: k })} className={`${btnSmall} min-h-11 bg-card!`}>
                           Оплачено: {WORKSHOP_PAYMENT_LABELS[k]}
                         </button>
                       ))}

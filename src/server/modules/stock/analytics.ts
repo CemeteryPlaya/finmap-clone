@@ -58,11 +58,14 @@ export function createStockAnalyticsService(d: { db: Db; balance: StockBalanceSe
     if (!wh) throw new AppError(422, 'INVARIANT_5', 'Склад не найден в этой компании', { warehouse: 'Склад не найден в этой компании' });
   }
 
+  /** «Все склады» — без складов цехов: у «Производства» свои отчёты (спецификация 2026-11-24-workshop, §11). */
+  const workshopWarehouses = sql`SELECT ww.id FROM stock_warehouses ww JOIN workshop_settings ws ON ws.project_id = ww.project_id`;
+
   /** Документы компании за период (по `at` и часам компании), проведённые и неудалённые, на складе или на всех. */
   const scope = (companyId: number, q: StockAnalyticsQuery): SQL => sql`
     d.company_id = ${companyId} AND d.deleted_at IS NULL AND d.status = 'posted'
     AND d.at >= ${startOfDayUtc(q.from, tz)} AND d.at < ${startOfDayUtc(addDays(q.to, 1), tz)}
-    ${q.warehouse === undefined ? sql.empty() : sql`AND d.warehouse_id = ${q.warehouse}`}`;
+    ${q.warehouse === undefined ? sql`AND d.warehouse_id NOT IN (${workshopWarehouses})` : sql`AND d.warehouse_id = ${q.warehouse}`}`;
 
   const byItem = (rows: (ItemSums & { itemId: number })[]) => new Map(rows.map((r) => [r.itemId, r]));
 
@@ -177,7 +180,7 @@ export function createStockAnalyticsService(d: { db: Db; balance: StockBalanceSe
       // или перемещение на склад)
       const inScope = (column: SQL) =>
         q.warehouse === undefined
-          ? sql`${column} IN (SELECT id FROM stock_warehouses WHERE company_id = ${companyId} AND archived_at IS NULL)`
+          ? sql`${column} IN (SELECT id FROM stock_warehouses WHERE company_id = ${companyId} AND archived_at IS NULL AND id NOT IN (${workshopWarehouses}))`
           : sql`${column} = ${q.warehouse}`;
       const live = sql`d.company_id = ${companyId} AND d.deleted_at IS NULL AND d.status = 'posted'`;
       const moves = await sqlRows<{ itemId: number; kind: 'sale' | 'in'; at: string }>(

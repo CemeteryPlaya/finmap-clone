@@ -385,7 +385,7 @@ function DocEditor(p: {
   const firstEmptyKey = draft.lines.find((l) => l.itemId === null)?.key;
   const usedItems = new Set(doc?.lines.map((l) => l.itemId) ?? []);
   const itemOptions = (selected: number | null) =>
-    itemsForWarehouse(p.items, ofWorkshop, usedItems, type === 'receipt' ? 'material' : undefined)
+    itemsForWarehouse(p.items, ofWorkshop, usedItems, type === 'receipt' || type === 'transfer' ? 'material' : undefined)
       // комплект — только в продаже (решение 5 плана Склад-2)
       .filter((i) => (!i.archivedAt || i.id === selected || usedItems.has(i.id)) && (!i.isCombo || type === 'sale' || i.id === selected))
       .map((i) => ({ id: i.id, label: i.name, suffix: i.isCombo ? 'комплект' : UNIT_LABELS[i.unit] }));

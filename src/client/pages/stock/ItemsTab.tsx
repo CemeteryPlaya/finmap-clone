@@ -115,7 +115,7 @@ export function ItemsTab() {
             item={edited.item}
             gone={edited.gone}
             groups={groups.data}
-            items={items.data}
+            items={own}
             readOnly={readOnly}
             onChangePrice={(item) => {
               setEditing(null);

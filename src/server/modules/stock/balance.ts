@@ -92,7 +92,7 @@ export function createStockBalanceService(d: { db: Db; timezone: string; now?: (
       const shown = q.warehouse
         ? [q.warehouse]
         : (
-            await sqlRows<{ id: number }>(db, sql`SELECT id FROM stock_warehouses WHERE company_id = ${companyId} ${q.archived ? sql.empty() : sql`AND archived_at IS NULL`}`)
+            await sqlRows<{ id: number }>(db, sql`SELECT id FROM stock_warehouses WHERE company_id = ${companyId} AND project_id NOT IN (SELECT project_id FROM workshop_settings) ${q.archived ? sql.empty() : sql`AND archived_at IS NULL`}`)
           ).map((r) => r.id);
       const target = new Set(shown);
       // склады, связанные перемещениями, считаются вместе: партии получателя зависят от партий отправителя (решение 4)

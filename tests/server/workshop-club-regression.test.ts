@@ -21,6 +21,8 @@ describe('клуб не замечает цеха', () => {
       balance: await get(`${w.stock}/balance?warehouse=${w.wh}`),
       value: (await get(`${w.stock}/value`)).warehouses.filter((x: any) => x.warehouseId === w.wh || x.warehouseId === w.wh2),
       items: await get(`${w.stock}/analytics/items?${period}&warehouse=${w.wh}`),
+      allItems: await get(`${w.stock}/analytics/items?${period}`),
+      lists: await get(`${w.stock}/analytics/lists?days=1`),
       docs: (await get(`${w.stock}/docs?warehouse=${w.wh}`)).docs,
     });
     const before = await view();

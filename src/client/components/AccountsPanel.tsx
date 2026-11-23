@@ -139,7 +139,9 @@ function AccountsSummary({ company, onNavigate }: { company: Company; onNavigate
           <h3 className="mb-1 truncate px-2 text-xs font-semibold text-muted">Склад</h3>
           {stock.rows.map((r) => (
             <Link key={r.key} to={r.href} onClick={click(r.href)} className="flex items-baseline justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-field">
-              <span className="truncate">{r.name}</span>
+              <span className="truncate" title={r.name}>
+                {r.name}
+              </span>
               <span className="shrink-0 tabular-nums">
                 {r.hasDeficit && (
                   <span title="В стоимости есть продажи без партии" className="mr-1 text-expense-strong">

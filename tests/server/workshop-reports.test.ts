@@ -101,6 +101,7 @@ describe('отчёт цеха', () => {
     expect(JSON.stringify(sheetRows(file.rawPayload))).toContain('93024');
     expect((await w.h.req('GET', `${w.ws}/${w.pid}/report`)).statusCode).toBe(400);
     expect((await w.h.req('GET', `${w.ws}/${w.pid}/report?from=2026-11-30&to=2026-11-01`)).statusCode).toBe(400);
+    expect((await w.h.req('GET', `${w.ws}/${w.pid}/report?from=2026-01-01&to=2026-11-30`)).statusCode).toBe(400);
     expect((await w.h.req('GET', `${w.ws}/${w.pid2}/report?shift=${s.id}`)).statusCode).toBe(404);
     const other = await w.h.company('Другая');
     for (const tail of ['report?from=2026-11-01&to=2026-11-30', 'balance', 'orders?date=2026-11-24', 'products', 'shifts']) {

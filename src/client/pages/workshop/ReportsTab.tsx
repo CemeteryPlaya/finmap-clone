@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router';
 import { addDays, formatDateRu, todayInTimezone } from '../../../shared/dates';
 import { formatMoney, MONEY_SCREEN, MONEY_SCREEN_BEFORE } from '../../../shared/money';
 import { formatQty, QTY_SCALE } from '../../../shared/stock-qty';
+import { WORKSHOP_REPORT_DAYS } from '../../../shared/schemas/workshop';
 import type { WorkshopReport } from '../../../shared/workshop/types';
 import { ExcelLink } from '../../components/analytics/ReportParts';
 import { DateField } from '../../components/DateField';
@@ -31,7 +32,7 @@ function Reports({ today }: { today: string }) {
   const [to, setTo] = useState(today);
   const latest = shifts.data?.[0]?.id ?? null;
   const selected = mode ?? latest;
-  const query = selected === 'period' ? (from <= to ? `from=${from}&to=${to}` : null) : selected === null ? null : `shift=${selected}`;
+  const query = selected === 'period' ? (from <= to && addDays(from, WORKSHOP_REPORT_DAYS) >= to ? `from=${from}&to=${to}` : null) : selected === null ? null : `shift=${selected}`;
   const report = useWorkshopReport(company.id, workshop.projectId, query);
   if (!shifts.data) return <Pending queries={[shifts]} />;
   if (shifts.data.length === 0) return <p className={noticeClass}>Смен пока не было — отчёт появится после первой.</p>;
@@ -53,7 +54,7 @@ function Reports({ today }: { today: string }) {
         {selected === 'period' && (
           <>
             <DateField label="С" value={from} today={today} onChange={setFrom} className="w-44" />
-            <DateField label="По" value={to} today={today} onChange={setTo} className="w-44" error={from > to ? 'Раньше начала' : undefined} />
+            <DateField label="По" value={to} today={today} onChange={setTo} className="w-44" error={from > to ? 'Раньше начала' : addDays(from, WORKSHOP_REPORT_DAYS) < to ? `Не длиннее ${WORKSHOP_REPORT_DAYS} дней` : undefined} />
           </>
         )}
         {query && <ExcelLink size="size-11" href={reportExcelHref(company.id, workshop.projectId, query)} />}
@@ -93,7 +94,7 @@ function View({ report, currency }: { report: WorkshopReport; currency: string }
       </div>
       {(returns.returned !== 0 || internal.packs !== 0 || internal.cost !== 0) && (
         <dl className="grid gap-x-8 gap-y-1 rounded-2xl bg-field p-4 sm:grid-cols-2">
-          <Row label={`Возврат: вернули ${formatQty(returns.returned)}, выдали ${formatQty(returns.replaced)}`} value={money(returns.cost)} />
+          {returns.returned !== 0 && <Row label={`Возврат: вернули ${formatQty(returns.returned)}, выдали ${formatQty(returns.replaced)}`} value={money(returns.cost)} />}
           <Row label={`Внутренний расход, пачек ${formatQty(internal.packs)}`} value={money(internal.cost)} />
         </dl>
       )}
