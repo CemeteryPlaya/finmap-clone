@@ -175,6 +175,8 @@ function UserEditor({ companies, user: fresh, gone, meId, onDone }: { companies:
   const [confirmDisable, setConfirmDisable] = useState(false);
   const patch = useMutation<unknown, ApiError, Patch>({
     mutationFn: (body) => api(`/users/${fresh!.id}`, { method: 'PATCH', body }),
+    // доступ изменили в другом месте: список заново, чтобы открытое снова окно показало новый
+    onError: (e) => (e.status === 409 ? void invalidateUsers() : undefined),
     onSuccess: async (_data, body) => {
       await invalidateUsers();
       if (body.name !== undefined || body.companyIds !== undefined) return onDone();
