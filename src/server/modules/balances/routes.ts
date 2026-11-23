@@ -47,7 +47,7 @@ export function registerBalancesRoutes(
   }
 
   app.get('/api/v1/companies/summary', async (req) => {
-    const open = req.user!.isAdmin ? null : await deps.access.companyIds(req.user!.id);
+    const open = req.user!.isAdmin ? null : await deps.access.roles(req.user!.id);
     const companies: { id: number; name: string; total: CompanyTotal }[] = [];
     for (const c of await deps.companies.list()) {
       if (!c.archivedAt && (!open || open.has(c.id))) companies.push({ id: c.id, name: c.name, total: await total(c) });

@@ -27,7 +27,7 @@ export const ACCOUNT_GROUP_LABEL = 'Мой аккаунт';
  * Навигация зоны настроек в порядке Finmap (03-№3); вторая группа подписана названием компании.
  * «История действий» сюда не входит — к ней ведёт «Подробнее» из панели истории (§3.4).
  */
-export function settingsGroups(companyName: string, isAdmin: boolean): SettingsGroup[] {
+export function settingsGroups(companyName: string, isAdmin: boolean, analytics = true): SettingsGroup[] {
   const groups: SettingsGroup[] = [
     {
       key: 'account',
@@ -63,5 +63,6 @@ export function settingsGroups(companyName: string, isAdmin: boolean): SettingsG
       ],
     },
   ];
-  return isAdmin ? groups : groups.map((g) => ({ ...g, items: g.items.filter((i) => !ADMIN_SECTIONS.has(i.path)) }));
+  const visible = (path: string) => (isAdmin || !ADMIN_SECTIONS.has(path)) && (analytics || path !== 'analytics');
+  return groups.map((g) => ({ ...g, items: g.items.filter((i) => visible(i.path)) }));
 }

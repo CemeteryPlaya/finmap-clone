@@ -78,6 +78,13 @@
       "when": 1795454763632,
       "tag": "0010_company_access",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795470302088,
+      "tag": "0011_access_role",
+      "breakpoints": true
     }
   ]
 }

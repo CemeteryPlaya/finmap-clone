@@ -84,6 +84,8 @@ export const companyAccess = sqliteTable(
     companyId: integer('company_id')
       .notNull()
       .references(() => companies.id, { onDelete: 'cascade' }),
+    /** «Без аналитики» — всё, кроме «Аналитики» (спецификация 2026-11-24-workshop, §9). */
+    role: text('role', { enum: ['full', 'no_analytics'] }).notNull().default('full'),
   },
   (t) => [primaryKey({ columns: [t.userId, t.companyId] }), index('company_access_company_idx').on(t.companyId)],
 );

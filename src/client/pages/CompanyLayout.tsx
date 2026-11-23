@@ -29,6 +29,7 @@ export function CompanyLayout() {
   const prefs = usePreferences();
   const company = companies.data?.find((c) => String(c.id) === companyId);
   const currentId = company?.id;
+  const inAnalytics = useMatch('/c/:companyId/analytics/*') !== null;
   const savedId = prefs.data?.lastCompanyId;
 
   // запоминаем последнюю открытую компанию; сбой не критичен — стартовый экран откроет первую активную
@@ -42,6 +43,7 @@ export function CompanyLayout() {
     return <div className="p-8 text-muted">Загрузка…</div>;
   }
   if (!company) return <Navigate to="/" replace />;
+  if (inAnalytics && company.role === 'no_analytics') return <Navigate to={`/c/${company.id}/log`} replace />;
   return <CompanyShell company={company} companies={companies.data} inSettings={inSettings} />;
 }
 
@@ -78,9 +80,11 @@ function CompanyShell({ company, companies: list, inSettings }: { company: Compa
                         Сверка Senet
                       </NavLink>
                     )}
-                    <NavLink to={`/c/${company.id}/analytics`} className={tab}>
-                      Аналитика
-                    </NavLink>
+                    {company.role !== 'no_analytics' && (
+                      <NavLink to={`/c/${company.id}/analytics`} className={tab}>
+                        Аналитика
+                      </NavLink>
+                    )}
                     <NavLink to={`/c/${company.id}/stock`} className={tab}>
                       Склад
                     </NavLink>

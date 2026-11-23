@@ -100,6 +100,20 @@ test('доступ к компаниям: выдача, только свои, �
   await page.reload();
   await expect(row).toContainText('Главный пекарь');
 
+  // «Без аналитики»: вкладок нет, прямой адрес уводит в журнал
+  await row.getByRole('button', { name: /^Изменить/ }).click();
+  await edit.getByRole('combobox', { name: `Доступ к «ТОО Пекарня ${stamp}»` }).selectOption('Без аналитики');
+  await edit.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(edit).toBeHidden();
+  await other.goto(`/c/${bakery}/analytics/pnl`);
+  await expect(other).toHaveURL(new RegExp(`/c/${bakery}/log$`));
+  await expect(other.getByRole('link', { name: 'Склад', exact: true })).toBeVisible();
+  await expect(other.getByRole('link', { name: 'Аналитика', exact: true })).toHaveCount(0);
+  await other.goto(`/c/${bakery}/stock/analytics`);
+  await expect(other).toHaveURL(new RegExp(`/c/${bakery}/stock/balance`));
+  await other.goto(`/c/${bakery}/settings/analytics`);
+  await expect(other).toHaveURL(new RegExp(`/c/${bakery}/settings/counterparties$`));
+
   // вход администратором в той же вкладке: данные прежнего пользователя не остаются
   await other.getByRole('button', { name: 'Настройки', exact: true }).click();
   await other.getByRole('button', { name: 'Выйти' }).click();

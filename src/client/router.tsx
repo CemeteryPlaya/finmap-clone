@@ -38,7 +38,7 @@ import { IntegrationsSettings } from './pages/settings/IntegrationsSettings';
 import { AuditSettings } from './pages/settings/AuditSettings';
 import { BackupSettings } from './pages/settings/BackupSettings';
 import { JournalViewSettings } from './pages/settings/JournalViewSettings';
-import { AdminOnly, SettingsIndex, SettingsLayout, SettingsRedirect } from './pages/settings/SettingsLayout';
+import { AdminOnly, AnalyticsOnly, SettingsIndex, SettingsLayout, SettingsRedirect } from './pages/settings/SettingsLayout';
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -106,7 +106,7 @@ export const router = createBrowserRouter([
               { path: 'rates', element: <RatesSettings /> },
               { path: 'backup', element: <AdminOnly><BackupSettings /></AdminOnly> },
               { path: 'journal', element: <JournalViewSettings /> },
-              { path: 'analytics', element: <AnalyticsSettings /> },
+              { path: 'analytics', element: <AnalyticsOnly><AnalyticsSettings /></AnalyticsOnly> },
               { path: 'audit', element: <AuditSettings /> },
               { path: '*', element: <SettingsRedirect section="counterparties" /> },
             ],

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { routeAccess } from '../../src/server/modules/auth/policy';
+import { isAnalyticsRoute, routeAccess } from '../../src/server/modules/auth/policy';
 import { createApi, type ApiHarness } from '../helpers/api';
 import { loginAs, ORIGIN_HEADERS, seedUser } from '../helpers/test-app';
 
@@ -56,6 +56,24 @@ describe('политика маршрутов', () => {
       expect((await call(r.method, fill(r.url, foreign))).statusCode, `${r.method} ${r.url}`).toBe(403);
     }
   });
+
+  it('«Без аналитики»: каждый маршрут «Аналитики» — 403, остальные своей компании — нет', async () => {
+    const { own, call, upload } = await world();
+    await h.t.q("UPDATE company_access SET role = 'no_analytics'");
+    let closed = 0;
+    for (const r of h.t.app.apiRoutes.filter((x) => routeAccess(x.method, x.url) === 'company')) {
+      let res = await call(r.method, fill(r.url, own));
+      if (res.statusCode === 415) res = await upload(fill(r.url, own));
+      if (isAnalyticsRoute(r.url)) {
+        closed++;
+        expect(res.statusCode, `${r.method} ${r.url}`).toBe(403);
+        if (r.method !== 'HEAD') expect(res.json().error.message).toBe('Аналитика вам недоступна');
+      } else expect(res.statusCode, `${r.method} ${r.url}`).not.toBe(403);
+    }
+    expect(closed).toBeGreaterThan(30);
+    expect(isAnalyticsRoute('/api/v1/companies/:cid/stock/balance')).toBe(false);
+    expect(isAnalyticsRoute('/api/v1/companies/:cid/operations')).toBe(false);
+  }, 60_000);
 
   it('обход: экранированный путь, ведущие нули, HEAD', async () => {
     const { own, foreign, call } = await world();

@@ -58,6 +58,11 @@ export function routeAccess(method: string, url: string): RouteAccess | null {
   return url.startsWith(COMPANY) ? 'company' : null;
 }
 
+/** Маршруты «Аналитики» — в том числе склада и клуба: роли «Без аналитики» закрыты (спецификация 2026-11-24-workshop, §9). */
+export function isAnalyticsRoute(url: string): boolean {
+  return /^\/api\/v1\/companies\/:[a-z]+\/(analytics|analytics-settings|club-analytics|stock\/analytics)(\/|$)/.test(url);
+}
+
 /** Компания маршрута: первый параметр после /companies/ — `:cid` или `:id` (карточка компании). */
 export function companyParam(url: string): string {
   return /^\/api\/v1\/companies\/:([a-z]+)/.exec(url)![1]!;

@@ -79,11 +79,13 @@ export function MobileTabBar({ company }: { company: Company }) {
                   </Link>
                 </li>
               )}
-              <li>
-                <Link to={analytics} onClick={go(analytics, close)} className={itemClass}>
-                  Аналитика
-                </Link>
-              </li>
+              {company.role !== 'no_analytics' && (
+                <li>
+                  <Link to={analytics} onClick={go(analytics, close)} className={itemClass}>
+                    Аналитика
+                  </Link>
+                </li>
+              )}
               <li>
                 <Link to={stock} onClick={go(stock, close)} className={itemClass}>
                   Склад

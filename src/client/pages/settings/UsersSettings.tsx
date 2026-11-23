@@ -11,7 +11,7 @@ import { queryClient, useMe } from '../../lib/query';
 import { useCompanies, useUsers, type AppUser, type Company } from '../../lib/queries';
 import { SHARED_NOTE } from '../../lib/settings-sections';
 import { useEditedItem, useHeldWhile, type EditingId } from '../../lib/use-edited';
-import { accessPatch, sameAccess, type Access, type AccessPatch } from '../../lib/user-access';
+import { accessPatch, sameAccess, setNoAnalytics, toggleCompany, type Access, type AccessPatch } from '../../lib/user-access';
 
 const invalidateUsers = () =>
   Promise.all([queryClient.invalidateQueries({ queryKey: ['users'] }), queryClient.invalidateQueries({ queryKey: ['me'] })]);
@@ -83,7 +83,6 @@ interface Patch extends AccessPatch {
 
 /** Доступ: «Администратор» или галочки компаний (архивные — с пометкой). */
 function AccessFields({ companies, value, onChange, error }: { companies: Company[]; value: Access; onChange: (v: Access) => void; error?: string }) {
-  const toggle = (id: number, on: boolean) => onChange({ ...value, companyIds: on ? [...value.companyIds, id] : value.companyIds.filter((x) => x !== id) });
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-1 text-sm font-medium">Доступ</legend>
@@ -94,13 +93,26 @@ function AccessFields({ companies, value, onChange, error }: { companies: Compan
       {!value.isAdmin && (
         <div role="group" aria-label="Компании" className="grid max-h-56 gap-1 overflow-y-auto rounded-xl bg-field px-4 py-2">
           {companies.map((c) => (
-            <label key={c.id} className="flex min-h-9 items-center gap-2 text-sm">
-              <input type="checkbox" value={c.id} checked={value.companyIds.includes(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} />
-              <span className="min-w-0 truncate" title={c.name}>
-                {c.name}
-                {c.archivedAt && <span className="text-muted"> · в архиве</span>}
-              </span>
-            </label>
+            <div key={c.id} className="flex flex-wrap items-center gap-x-3">
+              <label className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-sm">
+                <input type="checkbox" value={c.id} checked={value.companyIds.includes(c.id)} onChange={(e) => onChange(toggleCompany(value, c.id, e.target.checked))} />
+                <span className="min-w-0 truncate" title={c.name}>
+                  {c.name}
+                  {c.archivedAt && <span className="text-muted"> · в архиве</span>}
+                </span>
+              </label>
+              {value.companyIds.includes(c.id) && (
+                <select
+                  aria-label={`Доступ к «${c.name}»`}
+                  value={value.noAnalyticsIds.includes(c.id) ? 'no_analytics' : 'full'}
+                  onChange={(e) => onChange(setNoAnalytics(value, c.id, e.target.value === 'no_analytics'))}
+                  className="min-h-9 rounded-lg bg-card px-2 text-sm"
+                >
+                  <option value="full">Полный доступ</option>
+                  <option value="no_analytics">Без аналитики</option>
+                </select>
+              )}
+            </div>
           ))}
           {companies.length === 0 && <p className="py-1 text-sm text-muted">Компаний пока нет.</p>}
         </div>
@@ -115,7 +127,7 @@ function AccessFields({ companies, value, onChange, error }: { companies: Compan
 }
 
 function NewUserForm({ companies, onDone }: { companies: Company[]; onDone: () => void }) {
-  const [access, setAccess] = useState<Access>({ isAdmin: false, companyIds: [] });
+  const [access, setAccess] = useState<Access>({ isAdmin: false, companyIds: [], noAnalyticsIds: [] });
   const [login, setLogin] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -163,7 +175,7 @@ function NewUserForm({ companies, onDone }: { companies: Company[]; onDone: () =
   );
 }
 
-const accessOfUser = (u: AppUser | null): Access => ({ isAdmin: u?.isAdmin ?? false, companyIds: u?.companyIds ?? [] });
+const accessOfUser = (u: AppUser | null): Access => ({ isAdmin: u?.isAdmin ?? false, companyIds: u?.companyIds ?? [], noAnalyticsIds: u?.noAnalyticsIds ?? [] });
 
 function UserEditor({ companies, user: fresh, gone, meId, onDone }: { companies: Company[]; user: AppUser | null; gone: boolean; meId: number; onDone: () => void }) {
   const [name, setName] = useState(fresh?.name ?? '');

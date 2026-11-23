@@ -10,6 +10,8 @@ const access = {
   isAdmin: z.boolean().optional(),
   /** Компании, открытые пользователю; у администратора открыты все. */
   companyIds: z.array(z.number().int().positive()).max(1000, 'Слишком много компаний').optional(),
+  /** Из открытых — где «Без аналитики». */
+  noAnalyticsIds: z.array(z.number().int().positive()).max(1000, 'Слишком много компаний').optional(),
 };
 
 export const userCreateSchema = z.object({
@@ -27,6 +29,7 @@ export const userUpdateSchema = z.object({
   ...access,
   /** Что было открыто, когда администратор начал правку: доступ изменили за это время — 409. */
   companyIdsWas: access.companyIds,
+  noAnalyticsIdsWas: access.noAnalyticsIds,
 });
 
 /** Своё имя в «Профиле»: остальное о пользователе меняет администратор. */

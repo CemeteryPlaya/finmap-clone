@@ -47,6 +47,12 @@ export function AdminOnly({ children }: { children: ReactElement }) {
   return useIsAdmin() ? children : <SettingsRedirect section={DEFAULT_SETTINGS_SECTION} />;
 }
 
+/** Настройки «Аналитики» — не при доступе «Без аналитики». */
+export function AnalyticsOnly({ children }: { children: ReactElement }) {
+  const { company } = useOutletContext<CompanyOutletContext>();
+  return company.role === 'no_analytics' ? <SettingsRedirect section={DEFAULT_SETTINGS_SECTION} /> : children;
+}
+
 /** Перенаправление внутри настроек компании: старые адреса и закладки (§4.2). */
 export function SettingsRedirect({ section }: { section: string }) {
   const { companyId } = useParams();

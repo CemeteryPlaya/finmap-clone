@@ -10,6 +10,8 @@ export const STOCK_TABS = [
   { path: 'items', label: 'Товары' },
   { path: 'analytics', label: 'Аналитика' },
 ] as const;
+/** Подвкладки по доступу: «Без аналитики» — без «Аналитики» склада. */
+export const stockTabs = (analytics: boolean) => STOCK_TABS.filter((t) => analytics || t.path !== 'analytics');
 export type StockTabPath = (typeof STOCK_TABS)[number]['path'];
 
 /** Подвкладка по умолчанию, куда ведёт адрес `…/stock`. */

@@ -1,0 +1,1 @@
+ALTER TABLE "company_access" ADD COLUMN "role" text DEFAULT 'full' NOT NULL;

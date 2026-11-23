@@ -24,7 +24,7 @@ export function SettingsNav({ company, variant }: { company: Company; variant: '
   if (variant === 'list') {
     return (
       <nav aria-label="Разделы настроек">
-        <SettingsGroups companyId={company.id} companyName={company.name} list />
+        <SettingsGroups companyId={company.id} companyName={company.name} analytics={company.role !== 'no_analytics'} list />
       </nav>
     );
   }
@@ -36,7 +36,7 @@ export function SettingsNav({ company, variant }: { company: Company; variant: '
       {!collapsed && (
         <>
           <BackLink to={back} />
-          <SettingsGroups companyId={company.id} companyName={company.name} list={false} />
+          <SettingsGroups companyId={company.id} companyName={company.name} analytics={company.role !== 'no_analytics'} list={false} />
         </>
       )}
     </nav>
@@ -88,12 +88,12 @@ function BackLink({ to, compact }: { to: string; compact?: boolean }) {
 }
 
 /** Группы разделов: в меню слева — NavLink с текущим разделом; на экране списка — строки со стрелкой и фокусом на `<h1>` раздела. */
-function SettingsGroups(props: { companyId: number; companyName: string; list: boolean }) {
+function SettingsGroups(props: { companyId: number; companyName: string; analytics: boolean; list: boolean }) {
   const id = useId();
   const isAdmin = useIsAdmin();
   return (
     <>
-      {settingsGroups(props.companyName, isAdmin).map((g) => {
+      {settingsGroups(props.companyName, isAdmin, props.analytics).map((g) => {
         const titleId = `${id}-${g.key}`;
         return (
           // настоящая группа с именем: программа чтения называет её при входе (итоги 1.5-1b №1); не список — listitem ищут e2e разделов

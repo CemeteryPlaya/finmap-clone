@@ -3,7 +3,7 @@ import { AppError } from '../../errors';
 import { parseId } from '../../http/params';
 import type { CompanyAccess } from '../users/access';
 import type { AuthUser } from '../users/service';
-import { companyParam, routeAccess } from './policy';
+import { companyParam, isAnalyticsRoute, routeAccess } from './policy';
 import type { SessionsService } from './sessions';
 
 declare module 'fastify' {
@@ -66,6 +66,8 @@ export function registerAuth(app: FastifyInstance, deps: { sessions: SessionsSer
     if (access !== 'company') throw new AppError(403, 'FORBIDDEN', 'Доступно только администратору');
     // чужая компания неотличима от несуществующей
     const companyId = parseId((req.params as Record<string, unknown>)[companyParam(route)]);
-    if (!(await deps.access.allowed(req.user.id, companyId))) throw new AppError(404, 'NOT_FOUND', 'Компания не найдена');
+    const role = await deps.access.role(req.user.id, companyId);
+    if (!role) throw new AppError(404, 'NOT_FOUND', 'Компания не найдена');
+    if (role === 'no_analytics' && isAnalyticsRoute(route)) throw new AppError(403, 'NO_ANALYTICS', 'Аналитика вам недоступна');
   });
 }

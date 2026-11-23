@@ -2,7 +2,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext, useSear
 import { Pending } from '../components/QueryState';
 import { inputClass, noticeClass } from '../components/ui';
 import { useStockWarehouses, type StockWarehouse } from '../lib/stock';
-import { DEFAULT_STOCK_TAB, effectiveWarehouse, STOCK_TABS, stockHref, warehouseParam } from '../lib/stock-view';
+import { DEFAULT_STOCK_TAB, effectiveWarehouse, stockHref, stockTabs, warehouseParam } from '../lib/stock-view';
 import type { Company } from '../lib/queries';
 import type { CompanyOutletContext } from './CompanyLayout';
 
@@ -20,6 +20,10 @@ export function StockIndex() {
   const { company } = useOutletContext<StockOutletContext>();
   const { search } = useLocation();
   return <Navigate to={{ pathname: `/c/${company.id}/stock/${DEFAULT_STOCK_TAB}`, search }} replace />;
+}
+
+function StockRedirect({ companyId }: { companyId: number }) {
+  return <Navigate to={stockHref(companyId, DEFAULT_STOCK_TAB, null)} replace />;
 }
 
 const pill = ({ isActive }: { isActive: boolean }) =>
@@ -48,6 +52,7 @@ export function StockPage() {
   const warehouse = effectiveWarehouse(fromUrl, list);
   // «Все склады» — только у «Аналитики» (§8): остатки и документы считаются по одному складу
   const onAnalytics = /\/stock\/analytics\/?$/.test(location.pathname);
+  if (onAnalytics && company.role === 'no_analytics') return <StockRedirect companyId={company.id} />;
   const allWarehouses = onAnalytics && search.get('warehouse') === 'all';
   const pick = (value: string) => {
     const next = new URLSearchParams(search);
@@ -60,7 +65,7 @@ export function StockPage() {
       <h1 className="mb-4 text-2xl font-bold">Склад</h1>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <nav aria-label="Разделы склада" className="flex flex-wrap gap-2">
-          {STOCK_TABS.map((t) => (
+          {stockTabs(company.role !== 'no_analytics').map((t) => (
             <NavLink key={t.path} to={stockHref(company.id, t.path, fromUrl)} className={pill}>
               {t.label}
             </NavLink>

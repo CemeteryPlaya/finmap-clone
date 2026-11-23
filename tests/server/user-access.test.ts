@@ -72,6 +72,28 @@ describe('доступ пользователей к компаниям', () => 
     expect((await h.req('PATCH', `/api/v1/users/${k.id}`, { companyIds: [a, b], companyIdsWas: [b] })).statusCode).toBe(200);
   });
 
+  it('«Без аналитики»: действует сразу, в истории, сохраняется при правке списка; только у открытой компании', async () => {
+    h = await createApi();
+    const [a, b] = [await h.company('А'), await h.company('Б')];
+    const k = await add({ companyIds: [a], noAnalyticsIds: [a] });
+    const cookie = await loginAs(h.t, 'kassir', PASS);
+    const role = async () => ((await as(cookie, 'GET', '/api/v1/companies')).json().companies as { role: string }[]).map((c) => c.role);
+    const pnl = () => as(cookie, 'GET', `/api/v1/companies/${a}/analytics/indicators?from=2026-10-01&to=2026-10-31`);
+    expect(await role()).toEqual(['no_analytics']);
+    expect((await pnl()).json().error).toEqual({ code: 'NO_ANALYTICS', message: 'Аналитика вам недоступна' });
+    expect((await as(cookie, 'GET', `/api/v1/companies/${a}/operations`)).statusCode).toBe(200);
+
+    expect((await h.req('PATCH', `/api/v1/users/${k.id}`, { companyIds: [a, b] })).json().user).toMatchObject({ companyIds: [a, b], noAnalyticsIds: [a] });
+    expect((await h.req('PATCH', `/api/v1/users/${k.id}`, { noAnalyticsIds: [], noAnalyticsIdsWas: [b] })).statusCode).toBe(409);
+    expect((await h.req('PATCH', `/api/v1/users/${k.id}`, { noAnalyticsIds: [], noAnalyticsIdsWas: [a] })).statusCode).toBe(200);
+    expect((await pnl()).json().error?.code).not.toBe('NO_ANALYTICS');
+    expect(await userDiffs()).toEqual([
+      { before: { companies: ['А (без аналитики)'] }, after: { companies: ['А (без аналитики)', 'Б'] } },
+      { before: { companies: ['А (без аналитики)', 'Б'] }, after: { companies: ['А', 'Б'] } },
+    ]);
+    expect((await h.req('PATCH', `/api/v1/users/${k.id}`, { companyIds: [a], noAnalyticsIds: [b] })).statusCode).toBe(400);
+  });
+
   it('неизвестная компания — ошибка поля, прежний доступ не тронут', async () => {
     h = await createApi();
     const a = await h.company('А');
@@ -156,6 +178,7 @@ describe('доступ пользователей к компаниям', () => 
     const dump = JSON.parse(zlib.gunzipSync(await dumpDatabase(h.t.db)).toString('utf8')) as { tables: Record<string, Record<string, unknown>[]> };
     delete dump.tables.companyAccess;
     for (const u of dump.tables.users!) delete u.isAdmin;
+    expect(JSON.stringify(dump.tables)).not.toContain('no_analytics');
     target = await createTestDb();
     await restoreDatabase(target.db, zlib.gzipSync(JSON.stringify(dump)));
     const list = await createUsersService(target.db, createAuditService(target.db)).list();
@@ -164,6 +187,8 @@ describe('доступ пользователей к компаниям', () => 
       ['kassir', false, [a, b]],
     ]);
     expect(list[1]!.id).toBe(k.id);
+
+    expect((await target.q<{ role: string }>('SELECT role FROM company_access')).map((r) => r.role)).toEqual(['full', 'full']);
 
     // выгрузка с доступом возвращает ровно то, что было
     const again = await createTestDb();

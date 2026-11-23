@@ -42,6 +42,10 @@ describe('навигация зоны настроек (§4.2 этапа 1.5)', 
     expect(paths).toHaveLength(12);
   });
 
+  it('«Без аналитики» — без раздела «Аналитика»', () => {
+    expect(settingsGroups('X', false, false).flatMap((g) => g.items.map((i) => i.path))).not.toContain('analytics');
+  });
+
   it('группа аккаунта без подзаголовка называется «Мой аккаунт» — как в панели «Настройки» (итоги 1.5-1b №1)', () => {
     expect(ACCOUNT_GROUP_LABEL).toBe('Мой аккаунт');
   });

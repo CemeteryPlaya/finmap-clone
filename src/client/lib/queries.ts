@@ -14,6 +14,8 @@ export interface Company {
   archivedAt: string | null;
   /** Базовую валюту менять нельзя: есть операции или фиксированные курсы (§4.2). */
   currencyLocked: boolean;
+  /** Доступ вошедшего: «Без аналитики» не видит «Аналитику» (спецификация 2026-11-24-workshop, §9). */
+  role: 'full' | 'no_analytics';
 }
 
 export interface Project {
@@ -253,6 +255,7 @@ export interface AppUser {
   isAdmin: boolean;
   /** Открытые компании; администратору открыты все. */
   companyIds: number[];
+  noAnalyticsIds: number[];
 }
 
 /** Кто действовал в компании — для фильтра истории. */
