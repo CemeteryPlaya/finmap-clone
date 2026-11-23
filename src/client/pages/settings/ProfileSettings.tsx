@@ -51,7 +51,7 @@ function ProfileForm({ user }: { user: Me['user'] }) {
     const done: string[] = [];
     try {
       if (plan.name !== null) {
-        await api(`/users/${user.id}`, { method: 'PATCH', body: { name: plan.name } });
+        await api('/auth/me', { method: 'PATCH', body: { name: plan.name } });
         await Promise.all([queryClient.invalidateQueries({ queryKey: ['me'] }), queryClient.invalidateQueries({ queryKey: ['users'] })]);
         done.push('Имя сохранено.');
       }

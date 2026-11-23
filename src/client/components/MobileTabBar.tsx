@@ -6,6 +6,7 @@ import { focusHeadingSoon, isPlainLeftClick, pathOf } from '../lib/focus-heading
 import { journalBackHref, readLastJournal } from '../lib/last-journal';
 import { useIsMobile } from '../lib/media';
 import type { Company } from '../lib/queries';
+import { useIsAdmin } from '../lib/query';
 import { HistoryPanel } from './HistoryDrawer';
 import { useOpenImport } from './import/ImportPanel';
 import { Popover } from './Popover';
@@ -36,6 +37,7 @@ export function MobileTabBar({ company }: { company: Company }) {
   }, [mobile]);
   // в архивную компанию импорт запрещён (§1.2 спецификации импорта): пункта нет. Панель — в раскладке компании
   const openImport = useOpenImport();
+  const isAdmin = useIsAdmin();
   const location = useLocation();
   const onJournal = useMatch('/c/:companyId/log') !== null;
   const inSettings = useMatch('/c/:companyId/settings/*') !== null;
@@ -87,11 +89,13 @@ export function MobileTabBar({ company }: { company: Company }) {
                   Склад
                 </Link>
               </li>
-              <li>
-                <Link to={users} onClick={go(users, close)} className={itemClass}>
-                  Пользователи
-                </Link>
-              </li>
+              {isAdmin && (
+                <li>
+                  <Link to={users} onClick={go(users, close)} className={itemClass}>
+                    Пользователи
+                  </Link>
+                </li>
+              )}
               <li>
                 <Link to={settings} onClick={go(settings, close)} className={itemClass}>
                   Настройки

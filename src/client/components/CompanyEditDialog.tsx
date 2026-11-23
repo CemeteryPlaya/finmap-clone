@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { CURRENCIES } from '../../shared/currencies';
 import { api, type ApiError } from '../lib/api';
 import { focusHeadingSoon } from '../lib/focus-heading';
-import { queryClient } from '../lib/query';
+import { queryClient, useIsAdmin } from '../lib/query';
 import type { Company } from '../lib/queries';
 import { useEntityActions } from '../lib/settings-mutations';
 import { useEditedItem, useHeldWhile } from '../lib/use-edited';
@@ -30,6 +30,7 @@ export function CompanyEditDialog({ companies, editing, currentId, onClose }: { 
 
 function CompanyEditForm({ company: fresh, gone, currentId, onDone }: { company: Company | null; gone: boolean; currentId: number; onDone: () => void }) {
   const navigate = useNavigate();
+  const isAdmin = useIsAdmin();
   const [name, setName] = useState(fresh?.name ?? '');
   const [baseCurrency, setBaseCurrency] = useState(fresh?.baseCurrency ?? '');
   const id = fresh?.id ?? 0;
@@ -114,17 +115,19 @@ function CompanyEditForm({ company: fresh, gone, currentId, onDone }: { company:
           </button>
         </div>
       </form>
-      <EntityActions
-        archived={readOnly}
-        onArchiveToggle={() => {
-          // прежняя ошибка «Сохранить» не должна стоять рядом с итогом архива
-          save.reset();
-          actions.toggleArchive(readOnly);
-        }}
-        what={`компанию «${company.name}»`}
-        pending={actions.pending}
-        error={actions.error}
-      />
+      {isAdmin && (
+        <EntityActions
+          archived={readOnly}
+          onArchiveToggle={() => {
+            // прежняя ошибка «Сохранить» не должна стоять рядом с итогом архива
+            save.reset();
+            actions.toggleArchive(readOnly);
+          }}
+          what={`компанию «${company.name}»`}
+          pending={actions.pending}
+          error={actions.error}
+        />
+      )}
     </>
   );
 }

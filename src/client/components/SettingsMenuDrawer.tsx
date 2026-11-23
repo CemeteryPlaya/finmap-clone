@@ -110,7 +110,7 @@ export function SettingsMenuButton({ companyId, companyName }: { companyId: numb
         )}
         {companyId !== null && companyName !== null && (
           <Group title={`Моя компания: ${companyName}`}>
-            {item(`/c/${companyId}/settings/users`, 'Пользователи')}
+            {me.data?.user.isAdmin && item(`/c/${companyId}/settings/users`, 'Пользователи')}
             {item(`/c/${companyId}/settings/counterparties`, 'Настройки компании')}
           </Group>
         )}

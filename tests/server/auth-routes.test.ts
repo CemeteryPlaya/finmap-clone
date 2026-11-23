@@ -15,7 +15,7 @@ describe('auth routes', () => {
       payload: { login: 'Admin', password: 'correct-horse-1' },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ user: { id: 1, login: 'admin', name: 'Тест' } });
+    expect(res.json()).toEqual({ user: { id: 1, login: 'admin', name: 'Тест', isAdmin: true } });
     const c = res.cookies.find((x) => x.name === 'sid')!;
     expect(c.httpOnly).toBe(true);
     expect(c.sameSite).toBe('Lax');
@@ -23,7 +23,7 @@ describe('auth routes', () => {
     expect(c.expires).toBeUndefined(); // без remember — сессионная кука
 
     const me = await t.app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: `sid=${c.value}` } });
-    expect(me.json()).toEqual({ user: { id: 1, login: 'admin', name: 'Тест' } });
+    expect(me.json()).toEqual({ user: { id: 1, login: 'admin', name: 'Тест', isAdmin: true } });
   });
 
   it('за прокси с X-Forwarded-Proto: https кука получает Secure; remember ставит срок', async () => {

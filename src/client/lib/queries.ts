@@ -250,10 +250,23 @@ export interface AppUser {
   name: string;
   createdAt: string;
   disabledAt: string | null;
+  isAdmin: boolean;
+  /** Открытые компании; администратору открыты все. */
+  companyIds: number[];
 }
 
-export function useUsers() {
+/** Кто действовал в компании — для фильтра истории. */
+export function useCompanyActors(companyId: number) {
+  return useQuery<{ id: number; name: string }[], ApiError>({
+    queryKey: ['audit', companyId, 'actors'],
+    queryFn: async () => (await api<{ users: { id: number; name: string }[] }>(`/companies/${companyId}/audit/users`)).users,
+  });
+}
+
+/** Все пользователи — только администратору. */
+export function useUsers(enabled = true) {
   return useQuery<AppUser[], ApiError>({
+    enabled,
     queryKey: ['users'],
     queryFn: async () => (await api<{ users: AppUser[] }>('/users')).users,
   });

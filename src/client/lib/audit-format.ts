@@ -105,8 +105,13 @@ function beforeAfter(diff: Record<string, unknown> | null): [Record<string, unkn
   return typeof before === 'object' && before !== null && typeof after === 'object' && after !== null ? [before as Record<string, unknown>, after as Record<string, unknown>] : null;
 }
 
+/** Поля пользователя в истории. */
+export const USER_FIELD_LABELS: Record<string, string> = { name: 'Имя', disabled: 'Отключён', isAdmin: 'Администратор', companies: 'Компании' };
+
 /** Значение поля строкой; тип операции — по-русски. */
 function fieldValue(entity: string | undefined, field: string, v: unknown): string {
+  if (entity === 'user' && typeof v === 'boolean') return v ? 'да' : 'нет';
+  if (entity === 'user' && field === 'companies' && Array.isArray(v)) return v.length > 0 ? v.join(', ') : 'нет';
   return (entity === 'operation' && field === 'type' && typeof v === 'string' && OPERATION_TYPE_LABELS[v]) || show(v);
 }
 

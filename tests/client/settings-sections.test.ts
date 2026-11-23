@@ -3,7 +3,7 @@ import { ACCOUNT_GROUP_LABEL, DEFAULT_SETTINGS_SECTION, settingsGroups, SHARED_N
 
 describe('навигация зоны настроек (§4.2 этапа 1.5)', () => {
   it('группы и порядок как в Finmap; вторая группа подписана названием компании', () => {
-    const groups = settingsGroups('ТОО «Демо Клубы»');
+    const groups = settingsGroups('ТОО «Демо Клубы»', true);
     expect(groups.map((g) => [g.key, g.title, g.items.map((i) => i.path)])).toEqual([
       ['account', null, ['profile', 'companies']],
       ['company', 'ТОО «Демо Клубы»', ['counterparties', 'accounts', 'categories', 'projects', 'tags', 'warehouses', 'users', 'integrations', 'rates', 'backup']],
@@ -28,11 +28,18 @@ describe('навигация зоны настроек (§4.2 этапа 1.5)', 
   });
 
   it('«История действий» и «Шаблоны разделения» — не пункты навигации; раздел по умолчанию — контрагенты', () => {
-    const paths = settingsGroups('X').flatMap((g) => g.items.map((i) => i.path));
+    const paths = settingsGroups('X', true).flatMap((g) => g.items.map((i) => i.path));
     expect(paths).not.toContain('audit');
     expect(paths).not.toContain('split-presets');
     expect(DEFAULT_SETTINGS_SECTION).toBe('counterparties');
     expect(SHARED_NOTE).toBe('Общие для всех компаний');
+  });
+
+  it('пользователю без прав администратора — без «Пользователей» и «Резервного копирования»', () => {
+    const paths = settingsGroups('X', false).flatMap((g) => g.items.map((i) => i.path));
+    expect(paths).not.toContain('users');
+    expect(paths).not.toContain('backup');
+    expect(paths).toHaveLength(12);
   });
 
   it('группа аккаунта без подзаголовка называется «Мой аккаунт» — как в панели «Настройки» (итоги 1.5-1b №1)', () => {

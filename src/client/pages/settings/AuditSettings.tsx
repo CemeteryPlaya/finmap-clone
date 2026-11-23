@@ -4,10 +4,10 @@ import { formatDateTime } from '../../../shared/dates';
 import { Field } from '../../components/Field';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { btnSecondary, inputClass } from '../../components/ui';
-import { ACTION_LABELS, auditSubject, COMPANY_ENTITIES, diffRows, ENTITY_LABELS, importDetails, pageDiff, SYSTEM_ENTITIES, undoDetails } from '../../lib/audit-format';
+import { ACTION_LABELS, auditSubject, COMPANY_ENTITIES, diffRows, ENTITY_LABELS, importDetails, pageDiff, SYSTEM_ENTITIES, undoDetails, USER_FIELD_LABELS } from '../../lib/audit-format';
 import { OPERATION_FIELD_LABELS } from '../../lib/history';
-import { useMeta } from '../../lib/query';
-import { useAuditFeed, useUsers, type AuditEntry } from '../../lib/queries';
+import { useIsAdmin, useMeta } from '../../lib/query';
+import { useAuditFeed, useCompanyActors, useUsers, type AuditEntry } from '../../lib/queries';
 import type { CompanyOutletContext } from '../CompanyLayout';
 
 type Scope = 'company' | 'system';
@@ -59,7 +59,7 @@ function AuditItem({ e, timeZone }: { e: AuditEntry; timeZone: string }) {
                 {rows.map((r) => (
                   <tr key={r.field}>
                     {/* поля операции — по-русски, как в панели истории («Тип», «Счёт зачисления») */}
-                    <td className="pr-3 align-top">{e.entity === 'operation' ? (OPERATION_FIELD_LABELS[r.field] ?? r.field) : r.field}</td>
+                    <td className="pr-3 align-top">{e.entity === 'operation' ? (OPERATION_FIELD_LABELS[r.field] ?? r.field) : e.entity === 'user' ? (USER_FIELD_LABELS[r.field] ?? r.field) : r.field}</td>
                     <td className="pr-3 align-top text-expense-strong">{r.before}</td>
                     <td className="align-top text-income">{r.after}</td>
                   </tr>
@@ -78,8 +78,10 @@ function AuditItem({ e, timeZone }: { e: AuditEntry; timeZone: string }) {
 export function AuditSettings() {
   const { company } = useOutletContext<CompanyOutletContext>();
   const meta = useMeta();
-  const users = useUsers();
+  const isAdmin = useIsAdmin();
   const [scope, setScope] = useState<Scope>('company');
+  const actors = useCompanyActors(company.id);
+  const users = useUsers(isAdmin);
   const [userId, setUserId] = useState('');
   const [entity, setEntity] = useState('');
   const feed = useAuditFeed(scope === 'company' ? company.id : null, {
@@ -87,13 +89,15 @@ export function AuditSettings() {
     ...(entity ? { entity } : {}),
   });
 
-  if (!feed.data || !meta.data || !users.data) return <Pending queries={[feed, meta, users]} />;
+  const people = scope === 'company' ? actors : users;
+  if (!feed.data || !meta.data || !people.data) return <Pending queries={[feed, meta, people]} />;
   const timeZone = meta.data.timezone;
   const entries = feed.data.pages.flatMap((p) => p.entries);
   const entityOptions: readonly string[] = scope === 'company' ? COMPANY_ENTITIES : SYSTEM_ENTITIES;
   const switchScope = (s: Scope) => {
     setScope(s);
     setEntity('');
+    setUserId('');
   };
 
   return (
@@ -101,7 +105,7 @@ export function AuditSettings() {
       <StaleNotice queries={[feed]} />
       <h1 className="mb-4 text-2xl font-bold">История действий</h1>
       <div role="group" aria-label="Лента событий" className="mb-4 flex flex-wrap gap-2">
-        {(['company', 'system'] as const).map((s) => (
+        {(isAdmin ? (['company', 'system'] as const) : (['company'] as const)).map((s) => (
           <button
             key={s}
             type="button"
@@ -118,7 +122,7 @@ export function AuditSettings() {
           {(c) => (
             <select {...c} value={userId} onChange={(e) => setUserId(e.target.value)} className={inputClass}>
               <option value="">Все</option>
-              {users.data.map((u) => (
+              {people.data.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name}
                 </option>

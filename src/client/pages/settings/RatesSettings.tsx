@@ -11,7 +11,7 @@ import { Pending, StaleNotice } from '../../components/QueryState';
 import { alertClass, btnPrimary, btnSecondary, inputClass, noticeClass, rowIconClass, settingsRowClass } from '../../components/ui';
 import { api, type ApiError } from '../../lib/api';
 import { AMOUNT_MAX_LENGTH, sanitizeAmountInput } from '../../lib/amount-input';
-import { queryClient } from '../../lib/query';
+import { queryClient, useIsAdmin } from '../../lib/query';
 import { useFixedRates, useManualRates, type FixedRate, type ManualRate } from '../../lib/queries';
 import { SHARED_NOTE } from '../../lib/settings-sections';
 import { useEntityActions } from '../../lib/settings-mutations';
@@ -178,6 +178,7 @@ function FixedRateEditor(props: { companyId: number; baseCurrency: string; rate:
 }
 
 function ManualRatesSection() {
+  const isAdmin = useIsAdmin();
   const rates = useManualRates();
   const [chosenFilter, setFilter] = useState('');
   const [shown, setShown] = useState(MANUAL_PAGE);
@@ -199,9 +200,13 @@ function ManualRatesSection() {
       <p className="mb-4 text-sm text-muted">
         Курс к тенге на дату — общий для всех компаний. Если на дату курса нет, берётся ближайший предыдущий, не старше 7 дней. Курсы, загруженные автоматически (например, демо-набором), здесь не показываются; на такую дату ручной курс добавить нельзя.
       </p>
-      <button type="button" onClick={() => setEditing('new')} className={`${btnPrimary} mb-4`}>
-        Добавить курс на дату
-      </button>
+      {isAdmin ? (
+        <button type="button" onClick={() => setEditing('new')} className={`${btnPrimary} mb-4`}>
+          Добавить курс на дату
+        </button>
+      ) : (
+        <p className="mb-4 text-sm text-muted">Курсы на дату меняет администратор.</p>
+      )}
       {!rates.data ? (
         <Pending queries={[rates]} />
       ) : (
@@ -239,15 +244,17 @@ function ManualRatesSection() {
                       1 {r.currency} = {showRate(r.rateToKzt)} KZT
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    aria-label={`Изменить курс ${r.currency} на ${formatDateRu(r.date)}`}
-                    title="Изменить"
-                    onClick={() => setEditing(r.id)}
-                    className={rowIconClass}
-                  >
-                    <PencilIcon />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      aria-label={`Изменить курс ${r.currency} на ${formatDateRu(r.date)}`}
+                      title="Изменить"
+                      onClick={() => setEditing(r.id)}
+                      className={rowIconClass}
+                    >
+                      <PencilIcon />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

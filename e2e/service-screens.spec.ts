@@ -23,6 +23,8 @@ async function addUser(page: Page, cid: number, login: string, name: string, pas
   await dialog.getByLabel('Логин', { exact: true }).fill(login);
   await dialog.getByLabel('Имя', { exact: true }).fill(name);
   await dialog.getByLabel('Пароль', { exact: true }).fill(password);
+  // открыта только эта компания
+  await dialog.locator(`input[type=checkbox][value="${cid}"]`).check();
   await dialog.getByRole('button', { name: 'Создать пользователя' }).click();
   // окно закрылось — пользователь создан (а не «Логин уже занят»)
   await expect(dialog).toBeHidden();

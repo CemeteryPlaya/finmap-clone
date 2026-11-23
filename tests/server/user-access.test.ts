@@ -104,6 +104,15 @@ describe('доступ пользователей к компаниям', () => 
     await loginAs(h.t);
   });
 
+  it('своё имя меняет сам, права в том же запросе не действуют', async () => {
+    h = await createApi();
+    await add();
+    const cookie = await loginAs(h.t, 'kassir', PASS);
+    const res = await as(cookie, 'PATCH', '/api/v1/auth/me', { name: 'Айгуль', isAdmin: true, companyIds: [1] });
+    expect(res.json().user).toMatchObject({ name: 'Айгуль', isAdmin: false });
+    expect((await as(cookie, 'PATCH', '/api/v1/auth/me', { name: ' ' })).statusCode).toBe(400);
+  });
+
   it('консоль: права администратора отключённому — включён и администратор', async () => {
     h = await createApi();
     const k = await add();

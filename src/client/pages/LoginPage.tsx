@@ -20,6 +20,8 @@ export function LoginPage() {
   const mutation = useMutation<Me, ApiError>({
     mutationFn: () => api<Me>('/auth/login', { method: 'POST', body: { login, password, remember } }),
     onSuccess: (me) => {
+      // вход другим пользователем в той же вкладке: данные прежнего не показываем ни на миг
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'meta' });
       queryClient.setQueryData(['me'], me);
       navigate('/', { replace: true });
     },

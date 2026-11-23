@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatDateRu } from '../../../shared/dates';
 import { api, ApiError } from '../../lib/api';
 import { AMOUNT_MAX_LENGTH, sanitizeAmountInput } from '../../lib/amount-input';
-import { queryClient } from '../../lib/query';
+import { queryClient, useIsAdmin } from '../../lib/query';
 import { Field } from '../Field';
 import { btnSmall, inputClass } from '../ui';
 
@@ -20,6 +20,8 @@ export interface MissingRate {
 export function RateFix(props: { missing: MissingRate; companyId: number; pending: boolean; onRetry: () => void }) {
   const { currency, date } = props.missing;
   const day = formatDateRu(date);
+  // ручной курс общий для всех компаний — его задаёт администратор
+  const isAdmin = useIsAdmin();
   const [open, setOpen] = useState(false);
   const [rate, setRate] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +61,7 @@ export function RateFix(props: { missing: MissingRate; companyId: number; pendin
   return (
     <div role="alert" className="grid gap-2 rounded-xl bg-expense-soft px-4 py-3 text-sm text-expense-strong">
       <span>{props.missing.message}</span>
+      {!isAdmin && <span className="text-ink">Курс на дату задаёт администратор. Свой курс компании — «Настройки → Фиксированные курсы валют».</span>}
       {saved && (
         <span className="text-ink">
           Курс {currency} на {day} сохранён — нажмите «Повторить».
@@ -110,7 +113,7 @@ export function RateFix(props: { missing: MissingRate; companyId: number; pendin
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {!saved && (
+          {isAdmin && !saved && (
             <button ref={openRef} type="button" onClick={() => setOpen(true)} className={btnSmall}>
               Указать курс на {day}
             </button>

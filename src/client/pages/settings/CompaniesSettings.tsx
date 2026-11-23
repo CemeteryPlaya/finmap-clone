@@ -6,6 +6,7 @@ import { CompanyEditDialog } from '../../components/CompanyEditDialog';
 import { PencilIcon } from '../../components/icons';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { btnPrimary, rowIconClass } from '../../components/ui';
+import { useIsAdmin } from '../../lib/query';
 import { useCompanies, useCompaniesSummary, type Company, type CompanyTotal } from '../../lib/queries';
 import type { CompanyOutletContext } from '../CompanyLayout';
 
@@ -17,6 +18,7 @@ export function CompaniesSettings() {
   const { company } = useOutletContext<CompanyOutletContext>();
   const companies = useCompanies();
   const summary = useCompaniesSummary(true);
+  const isAdmin = useIsAdmin();
   const [editing, setEditing] = useState<number | null>(null);
 
   if (!companies.data) return <Pending queries={[companies]} />;
@@ -29,9 +31,11 @@ export function CompaniesSettings() {
     <section>
       <StaleNotice queries={[companies]} />
       <h1 className="mb-4 text-2xl font-bold">Мои компании</h1>
-      <Link to="/companies/new" className={`${btnPrimary} mb-6 inline-block`}>
-        Добавить компанию
-      </Link>
+      {isAdmin && (
+        <Link to="/companies/new" className={`${btnPrimary} mb-6 inline-block`}>
+          Добавить компанию
+        </Link>
+      )}
       <ul aria-label="Компании" className="grid gap-3">
         {active.map(card)}
       </ul>

@@ -1,6 +1,8 @@
+import type { ReactElement } from 'react';
 import { Navigate, Outlet, useLocation, useMatch, useOutletContext, useParams } from 'react-router';
 import { mainCardClass } from '../../components/ui';
 import { useIsMobile } from '../../lib/media';
+import { useIsAdmin } from '../../lib/query';
 import { DEFAULT_SETTINGS_SECTION } from '../../lib/settings-sections';
 import type { CompanyOutletContext } from '../CompanyLayout';
 import { SettingsListLink, SettingsNav } from './SettingsNav';
@@ -38,6 +40,11 @@ export function SettingsIndex() {
       <SettingsNav company={company} variant="list" />
     </>
   );
+}
+
+/** Раздел администратора: остальных по прямому адресу уводит на раздел по умолчанию. */
+export function AdminOnly({ children }: { children: ReactElement }) {
+  return useIsAdmin() ? children : <SettingsRedirect section={DEFAULT_SETTINGS_SECTION} />;
 }
 
 /** Перенаправление внутри настроек компании: старые адреса и закладки (§4.2). */

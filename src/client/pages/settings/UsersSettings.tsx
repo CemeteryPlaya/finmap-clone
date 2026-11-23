@@ -8,30 +8,39 @@ import { SettingsList } from '../../components/SettingsList';
 import { alertClass, btnDanger, btnPrimary, btnSecondary, inputClass } from '../../components/ui';
 import { api, type ApiError } from '../../lib/api';
 import { queryClient, useMe } from '../../lib/query';
-import { useUsers, type AppUser } from '../../lib/queries';
+import { useCompanies, useUsers, type AppUser, type Company } from '../../lib/queries';
 import { SHARED_NOTE } from '../../lib/settings-sections';
 import { useEditedItem, useHeldWhile, type EditingId } from '../../lib/use-edited';
 
 const invalidateUsers = () =>
   Promise.all([queryClient.invalidateQueries({ queryKey: ['users'] }), queryClient.invalidateQueries({ queryKey: ['me'] })]);
 
-/** Пометка в строке: «это вы», «отключён». */
+/** Сколько компаний открыто: «нет компаний», «1 компания», «3 компании». */
+export function companiesNote(n: number): string {
+  if (n === 0) return 'нет компаний';
+  const d = n % 10;
+  const teen = n % 100 > 10 && n % 100 < 15;
+  return `${n} ${!teen && d === 1 ? 'компания' : !teen && d > 1 && d < 5 ? 'компании' : 'компаний'}`;
+}
+
+/** Пометка в строке: «это вы», «администратор» или число компаний, «отключён». */
 const userNote = (u: AppUser, meId: number) =>
-  [u.id === meId ? 'это вы' : null, u.disabledAt ? 'отключён' : null].filter((s): s is string => s !== null).join(', ') || undefined;
+  [u.id === meId ? 'это вы' : null, u.isAdmin ? 'администратор' : companiesNote(u.companyIds.length), u.disabledAt ? 'отключён' : null].filter((s): s is string => s !== null).join(', ') || undefined;
 
 /** Окно пользователя: 'new' — «Новый пользователь», id — «Пользователь» (свежие данные из списка), null — закрыто. */
 type Editing = EditingId;
 
 /**
  * «Пользователи» (§7.4 этапа 1.5): «Добавить пользователя» слева вверху, строки «имя, логин серым, ✎»;
- * ✎ — окно «Пользователь»: имя, сброс пароля, отключение (у себя — только имя). Общие для всех компаний.
+ * ✎ — окно «Пользователь»: имя, доступ к компаниям, сброс пароля, отключение (у себя — только имя). Раздел администратора.
  */
 export function UsersSettings() {
   const users = useUsers();
   const me = useMe();
+  const companies = useCompanies();
   const [editing, setEditing] = useState<Editing>(null);
   const edited = useEditedItem(users.data, editing);
-  if (!users.data || !me.data) return <Pending queries={[users, me]} />;
+  if (!users.data || !me.data || !companies.data) return <Pending queries={[users, me, companies]} />;
   const meId = me.data.user.id;
   const list = users.data;
 
@@ -40,7 +49,7 @@ export function UsersSettings() {
       <StaleNotice queries={[users]} />
       <h1 className="mb-2 text-2xl font-bold">Пользователи</h1>
       <p className="mb-1 text-sm font-medium text-muted">{SHARED_NOTE}</p>
-      <p className="mb-4 text-sm text-muted">Все пользователи видят все компании. Сброс пароля и отключение сразу завершают сеансы пользователя.</p>
+      <p className="mb-4 text-sm text-muted">Пользователь видит только открытые ему компании, администратор — все. Сброс пароля и отключение сразу завершают сеансы пользователя.</p>
       <SettingsList
         label="Пользователи"
         rows={list.map((u) => ({
@@ -58,19 +67,68 @@ export function UsersSettings() {
         empty="Пользователей нет."
       />
       <Modal open={editing !== null} title={editing === 'new' ? 'Новый пользователь' : 'Пользователь'} onClose={() => setEditing(null)} className="max-w-lg">
-        {editing === 'new' && <NewUserForm onDone={() => setEditing(null)} />}
-        {typeof editing === 'number' && <UserEditor key={editing} user={edited.item} gone={edited.gone} meId={meId} onDone={() => setEditing(null)} />}
+        {editing === 'new' && <NewUserForm companies={companies.data} onDone={() => setEditing(null)} />}
+        {typeof editing === 'number' && <UserEditor key={editing} companies={companies.data} user={edited.item} gone={edited.gone} meId={meId} onDone={() => setEditing(null)} />}
       </Modal>
     </section>
   );
 }
 
-function NewUserForm({ onDone }: { onDone: () => void }) {
+interface Patch {
+  name?: string;
+  password?: string;
+  disabled?: boolean;
+  isAdmin?: boolean;
+  companyIds?: number[];
+}
+
+interface Access {
+  isAdmin: boolean;
+  companyIds: number[];
+}
+
+/** Доступ: «Администратор» или галочки компаний (архивные — с пометкой). */
+function AccessFields({ companies, value, onChange, error }: { companies: Company[]; value: Access; onChange: (v: Access) => void; error?: string }) {
+  const toggle = (id: number, on: boolean) => onChange({ ...value, companyIds: on ? [...value.companyIds, id] : value.companyIds.filter((x) => x !== id) });
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1 text-sm font-medium">Доступ</legend>
+      <label className="flex min-h-9 items-center gap-2 text-sm">
+        <input type="checkbox" checked={value.isAdmin} onChange={(e) => onChange({ ...value, isAdmin: e.target.checked })} />
+        Администратор — все компании, пользователи, резервное копирование
+      </label>
+      {!value.isAdmin && (
+        <div role="group" aria-label="Компании" className="grid max-h-56 gap-1 overflow-y-auto rounded-xl bg-field px-4 py-2">
+          {companies.map((c) => (
+            <label key={c.id} className="flex min-h-9 items-center gap-2 text-sm">
+              <input type="checkbox" value={c.id} checked={value.companyIds.includes(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} />
+              <span className="min-w-0 truncate" title={c.name}>
+                {c.name}
+                {c.archivedAt && <span className="text-muted"> · в архиве</span>}
+              </span>
+            </label>
+          ))}
+          {companies.length === 0 && <p className="py-1 text-sm text-muted">Компаний пока нет.</p>}
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-expense-strong">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+const sameAccess = (a: Access, b: Access) => a.isAdmin === b.isAdmin && [...a.companyIds].sort().join() === [...b.companyIds].sort().join();
+
+function NewUserForm({ companies, onDone }: { companies: Company[]; onDone: () => void }) {
+  const [access, setAccess] = useState<Access>({ isAdmin: false, companyIds: [] });
   const [login, setLogin] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const create = useMutation<unknown, ApiError>({
-    mutationFn: () => api('/users', { method: 'POST', body: { login, name, password } }),
+    mutationFn: () => api('/users', { method: 'POST', body: { login, name, password, ...access } }),
     onSuccess: async () => {
       await invalidateUsers();
       onDone();
@@ -95,6 +153,7 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
       <Field label="Пароль" error={fields.password} hint="Не короче 10 символов">
         {(c) => <input {...c} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />}
       </Field>
+      <AccessFields companies={companies} value={access} onChange={setAccess} error={fields.companyIds} />
       {create.error && !create.error.fields && (
         <p role="alert" className={`${alertClass} mb-0`}>
           {create.error.message}
@@ -112,16 +171,17 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function UserEditor({ user: fresh, gone, meId, onDone }: { user: AppUser | null; gone: boolean; meId: number; onDone: () => void }) {
+function UserEditor({ companies, user: fresh, gone, meId, onDone }: { companies: Company[]; user: AppUser | null; gone: boolean; meId: number; onDone: () => void }) {
   const [name, setName] = useState(fresh?.name ?? '');
+  const [access, setAccess] = useState<Access>({ isAdmin: fresh?.isAdmin ?? false, companyIds: fresh?.companyIds ?? [] });
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDisable, setConfirmDisable] = useState(false);
-  const patch = useMutation<unknown, ApiError, { name?: string; password?: string; disabled?: boolean }>({
+  const patch = useMutation<unknown, ApiError, Patch>({
     mutationFn: (body) => api(`/users/${fresh!.id}`, { method: 'PATCH', body }),
     onSuccess: async (_data, body) => {
       await invalidateUsers();
-      if (body.name !== undefined) return onDone();
+      if (body.name !== undefined || body.companyIds !== undefined) return onDone();
       setPassword('');
       if (body.password !== undefined) setNotice('Пароль сброшен, сеансы пользователя завершены');
       else setNotice(body.disabled ? 'Пользователь отключён, его сеансы завершены' : 'Пользователь включён');
@@ -130,7 +190,7 @@ function UserEditor({ user: fresh, gone, meId, onDone }: { user: AppUser | null;
   // во время запроса — пользователь такой, каким был при нажатии (R5)
   const user = useHeldWhile(fresh, patch.isPending);
   const fields = patch.error?.fields ?? {};
-  const run = (body: { name?: string; password?: string; disabled?: boolean }) => {
+  const run = (body: Patch) => {
     setNotice(null);
     patch.mutate(body);
   };
@@ -142,13 +202,18 @@ function UserEditor({ user: fresh, gone, meId, onDone }: { user: AppUser | null;
 
   if ((gone && !patch.isPending) || !user) return <p className="text-muted">Пользователь не найден.</p>;
   const isMe = user.id === meId;
+  const changes: Patch = {
+    ...(name.trim() !== user.name ? { name } : {}),
+    // у себя доступ не меняется: права администратора с себя снять нельзя
+    ...(isMe || sameAccess(access, user) ? {} : access),
+  };
   return (
     <div className="grid gap-6">
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          run({ name });
+          run(changes);
         }}
         className="grid gap-4"
       >
@@ -156,8 +221,19 @@ function UserEditor({ user: fresh, gone, meId, onDone }: { user: AppUser | null;
         <Field label="Имя" error={fields.name}>
           {(c) => <input {...c} value={name} onChange={(e) => edit(setName)(e.target.value)} className={inputClass} />}
         </Field>
+        {!isMe && (
+          <AccessFields
+            companies={companies}
+            value={access}
+            onChange={(v) => {
+              setNotice(null);
+              setAccess(v);
+            }}
+            error={fields.companyIds}
+          />
+        )}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={patch.isPending || !name.trim() || name.trim() === user.name} className={btnPrimary}>
+          <button type="submit" disabled={patch.isPending || !name.trim() || Object.keys(changes).length === 0} className={btnPrimary}>
             Сохранить
           </button>
           <button type="button" onClick={onDone} className={btnSecondary}>

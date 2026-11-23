@@ -5,6 +5,7 @@ import { companyInitials, filterCompanies, SEARCH_FROM } from '../lib/company-bl
 import { switchCompanyPath } from '../lib/company-path';
 import { focusHeadingSoon, isPlainLeftClick, pathOf } from '../lib/focus-heading';
 import { useCompaniesSummary, type Company } from '../lib/queries';
+import { useIsAdmin } from '../lib/query';
 import { CompanyEditDialog } from './CompanyEditDialog';
 import { Drawer } from './Drawer';
 import { btnPrimary, inputClass } from './ui';
@@ -75,6 +76,7 @@ export function CompanyBlockButton({ current, companies }: { current: Company; c
 function CompaniesList(props: { current: Company; companies: Company[]; onDone: (withNavigation: boolean, target?: string) => void }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const isAdmin = useIsAdmin();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<number | null>(null);
   // итоги — при открытии панели (она монтирует список заново): свежие, без запросов на каждой странице
@@ -171,15 +173,17 @@ function CompaniesList(props: { current: Company; companies: Company[]; onDone: 
         {shown.length === 0 && <p className="px-1 text-sm text-muted">Ничего не найдено.</p>}
       </div>
       <div className="mt-4 grid gap-3 border-t border-field pt-4">
-        <Link
-          to="/companies/new"
-          onClick={(e) => {
-            if (isPlainLeftClick(e)) props.onDone(true, '/companies/new');
-          }}
-          className={`${btnPrimary} block text-center`}
-        >
-          Добавить компанию
-        </Link>
+        {isAdmin && (
+          <Link
+            to="/companies/new"
+            onClick={(e) => {
+              if (isPlainLeftClick(e)) props.onDone(true, '/companies/new');
+            }}
+            className={`${btnPrimary} block text-center`}
+          >
+            Добавить компанию
+          </Link>
+        )}
         <Link
           to={`/c/${props.current.id}/settings/companies`}
           onClick={(e) => {

@@ -17,6 +17,7 @@ const PUBLIC = new Set([
 const SELF = new Set([
   'POST /api/v1/auth/logout',
   'GET /api/v1/auth/me',
+  'PATCH /api/v1/auth/me',
   'POST /api/v1/auth/password',
   'GET /api/v1/preferences',
   'PUT /api/v1/preferences/:key',

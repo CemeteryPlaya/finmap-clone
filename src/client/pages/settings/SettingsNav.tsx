@@ -5,6 +5,7 @@ import { focusHeadingSoon, isPlainLeftClick, pathOf } from '../../lib/focus-head
 import { journalBackHref, readLastJournal } from '../../lib/last-journal';
 import type { Company } from '../../lib/queries';
 import { ACCOUNT_GROUP_LABEL, settingsGroups } from '../../lib/settings-sections';
+import { useIsAdmin } from '../../lib/query';
 import { useSidebarCollapsed } from '../../lib/sidebar';
 
 const sidebarLink = ({ isActive }: { isActive: boolean }) =>
@@ -89,9 +90,10 @@ function BackLink({ to, compact }: { to: string; compact?: boolean }) {
 /** Группы разделов: в меню слева — NavLink с текущим разделом; на экране списка — строки со стрелкой и фокусом на `<h1>` раздела. */
 function SettingsGroups(props: { companyId: number; companyName: string; list: boolean }) {
   const id = useId();
+  const isAdmin = useIsAdmin();
   return (
     <>
-      {settingsGroups(props.companyName).map((g) => {
+      {settingsGroups(props.companyName, isAdmin).map((g) => {
         const titleId = `${id}-${g.key}`;
         return (
           // настоящая группа с именем: программа чтения называет её при входе (итоги 1.5-1b №1); не список — listitem ищут e2e разделов

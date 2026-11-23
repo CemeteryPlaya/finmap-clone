@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Config } from '../../config';
-import { passwordChangeSchema } from '../../../shared/schemas/users';
+import { passwordChangeSchema, profileSchema } from '../../../shared/schemas/users';
 import { AppError } from '../../errors';
 import { resolveClientIp } from '../../security/client-ip';
 import type { AuditService } from '../audit/service';
@@ -63,6 +63,13 @@ export function registerAuthRoutes(
   });
 
   app.get('/api/v1/auth/me', async (req) => ({ user: req.user }));
+
+  app.patch('/api/v1/auth/me', async (req) => {
+    const { name } = profileSchema.parse(req.body);
+    const id = req.user!.id;
+    await deps.users.update(id, { name }, id);
+    return { user: await deps.users.getActive(id) };
+  });
 
   app.post('/api/v1/auth/password', async (req, reply) => {
     const body = passwordChangeSchema.parse(req.body);

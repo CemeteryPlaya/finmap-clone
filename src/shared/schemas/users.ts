@@ -27,6 +27,9 @@ export const userUpdateSchema = z.object({
   ...access,
 });
 
+/** Своё имя в «Профиле»: остальное о пользователе меняет администратор. */
+export const profileSchema = z.object({ name: nameField(100, 'Введите имя') });
+
 export const passwordChangeSchema = z.object({
   currentPassword: z.string().min(1, 'Введите текущий пароль').max(256),
   newPassword: password,

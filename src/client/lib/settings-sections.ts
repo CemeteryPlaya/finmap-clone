@@ -11,6 +11,9 @@ export interface SettingsGroup {
   items: readonly SettingsSection[];
 }
 
+/** Разделы администратора: остальным их нет ни в меню, ни по адресу (спецификация 2026-11-23-company-access). */
+export const ADMIN_SECTIONS: ReadonlySet<string> = new Set(['users', 'backup']);
+
 /** Раздел, куда ведут «Настройки» без раздела и неизвестные адреса (§4.2). */
 export const DEFAULT_SETTINGS_SECTION = 'counterparties';
 
@@ -24,8 +27,8 @@ export const ACCOUNT_GROUP_LABEL = 'Мой аккаунт';
  * Навигация зоны настроек в порядке Finmap (03-№3); вторая группа подписана названием компании.
  * «История действий» сюда не входит — к ней ведёт «Подробнее» из панели истории (§3.4).
  */
-export function settingsGroups(companyName: string): SettingsGroup[] {
-  return [
+export function settingsGroups(companyName: string, isAdmin: boolean): SettingsGroup[] {
+  const groups: SettingsGroup[] = [
     {
       key: 'account',
       title: null,
@@ -60,4 +63,5 @@ export function settingsGroups(companyName: string): SettingsGroup[] {
       ],
     },
   ];
+  return isAdmin ? groups : groups.map((g) => ({ ...g, items: g.items.filter((i) => !ADMIN_SECTIONS.has(i.path)) }));
 }
