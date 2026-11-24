@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { parseAmount } from '../../shared/money';
 import type { WorkshopMoveInput, WorkshopPayment } from '../../shared/schemas/workshop';
-import { parseQty, QTY_SCALE, type StockUnit } from '../../shared/stock-qty';
+import { parseQty, QTY_SCALE, qtyInputText, isWholeUnit, type StockUnit } from '../../shared/stock-qty';
 import { parsePercentToBp } from '../../shared/percent';
-import { SHARE_KEYS, targetError, type Overhead, type Shares, type ShareKey } from '../../shared/workshop/cost';
-import type { MaterialDto, OrderDto, OrderPlan, PriceRow, ProductDto, ShiftDto, ShiftListItem, ShiftRowDto, Workshop, WorkshopBalance, WorkshopReport } from '../../shared/workshop/types';
+import { materialCost, recipeQty, SHARE_KEYS, targetError, type Overhead, type Shares, type ShareKey } from '../../shared/workshop/cost';
+import type { MaterialDto, OrderDto, OrderPlan, PriceRow, ProductDto, ShiftDto, ShiftListItem, ShiftRowDto, Workshop, WorkshopBalance, WorkshopReport, WorkshopSettlement } from '../../shared/workshop/types';
 import { api, type ApiError } from './api';
 import { queryClient } from './query';
 import { invalidateStock } from './stock';
@@ -12,6 +12,7 @@ import { invalidateStock } from './stock';
 /** Подвкладки «Производства» (спецификация 2026-11-24-workshop, §8). */
 export const WORKSHOP_TABS = [
   { path: 'shift', label: 'Смена' },
+  { path: 'settlements', label: 'Расчёты' },
   { path: 'orders', label: 'Заявки' },
   { path: 'balance', label: 'Остатки' },
   { path: 'purchases', label: 'Закуп' },
@@ -117,6 +118,18 @@ export function useWorkshopReport(companyId: number, workshopId: number, query: 
 
 export const reportExcelHref = (companyId: number, workshopId: number, query: string) => `/api/v1${base(companyId)}/${workshopId}/report.xlsx?${query}`;
 
+/** «Расчёты» за период; `query` — `from=…&to=…`. */
+export function useSettlement(companyId: number, workshopId: number, query: string | null) {
+  return useQuery<WorkshopSettlement, ApiError>({
+    queryKey: [...root(companyId), workshopId, 'settlements', query],
+    queryFn: () => api<WorkshopSettlement>(`${base(companyId)}/${workshopId}/settlements?${query}`),
+    enabled: query !== null,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export const settlementExcelHref = (companyId: number, workshopId: number, query: string) => `/api/v1${base(companyId)}/${workshopId}/settlements.xlsx?${query}`;
+
 /** Любое изменение цеха меняет склад, остатки, отчёты; `money` — ещё журнал и счета (закрытие смены, оплата). */
 export async function invalidateWorkshop(companyId: number, opts: { money?: boolean } = {}): Promise<void> {
   await Promise.all([
@@ -185,26 +198,28 @@ export function packsText(n: number): string {
 }
 
 export interface ReleaseLine {
-  productId: number;
+  key: number;
+  productId: number | null;
   text: string;
 }
 
-/** Тело отпуска из полей «изделие → пачки»: пустые строки не входят; ошибки — по изделиям. */
-export function buildRelease(lines: readonly ReleaseLine[], rows: readonly Pick<ShiftRowDto, 'productId' | 'left'>[], payment: WorkshopPayment, who: string): Parsed<WorkshopMoveInput> & { errors: Record<number, string> } {
-  const errors: Record<number, string> = {};
+/** Тело отпуска из строк «изделие и пачки»: пустые строки не входят; ошибки — `{key}.item` и `{key}.qty`. */
+export function buildRelease(lines: readonly ReleaseLine[], rows: readonly Pick<ShiftRowDto, 'productId' | 'left'>[], payment: WorkshopPayment, who: string): Parsed<WorkshopMoveInput> & { errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
   const out: { itemId: number; qty: number }[] = [];
   for (const l of lines) {
-    if (l.text.trim() === '') continue;
+    if (l.productId === null && l.text.trim() === '') continue;
+    if (l.productId === null) errors[`${l.key}.item`] = 'Выберите изделие';
+    else if (out.some((x) => x.itemId === l.productId)) errors[`${l.key}.item`] = 'Изделие уже выбрано';
     const p = parsePacks(l.text);
-    if (!p.ok) {
-      errors[l.productId] = p.error;
-      continue;
+    if (!p.ok) errors[`${l.key}.qty`] = p.error;
+    else if (l.productId !== null) {
+      const left = rows.find((r) => r.productId === l.productId)?.left ?? 0;
+      if (p.value > left) errors[`${l.key}.qty`] = `Остаток ${left / QTY_SCALE}`;
+      out.push({ itemId: l.productId, qty: p.value });
     }
-    const left = rows.find((r) => r.productId === l.productId)?.left ?? 0;
-    if (p.value > left) errors[l.productId] = `Остаток ${left / QTY_SCALE}`;
-    out.push({ itemId: l.productId, qty: p.value });
   }
-  if (Object.keys(errors).length > 0) return { ok: false, error: 'Проверьте количество', errors };
+  if (Object.keys(errors).length > 0) return { ok: false, error: 'Проверьте строки', errors };
   if (out.length === 0) return { ok: false, error: 'Укажите, сколько пачек забрали', errors };
   return { ok: true, value: { kind: 'release', who: who.trim() || null, payment, lines: out }, errors };
 }
@@ -216,6 +231,66 @@ export function releaseTotal(lines: readonly ReleaseLine[], rows: readonly Pick<
     const price = rows.find((r) => r.productId === l.productId)?.price ?? 0;
     return s + (p.ok ? (p.value / QTY_SCALE) * price : 0);
   }, 0);
+}
+
+// ——— замес
+
+export interface BatchLine {
+  key: number;
+  itemId: number | null;
+  qty: string;
+  /** Количество введено руками — шаблон его не меняет. */
+  touched: boolean;
+}
+
+/** Шаблон изделия строками: мешки указаны — количества по рецептуре, нет — пустые. */
+export function templateLines(recipe: ProductDto['recipe'], bases: number | null, from = 0): BatchLine[] {
+  return recipe.map((l, i) => ({ key: from + i, itemId: l.itemId, qty: templateQty(l, bases), touched: false }));
+}
+
+const templateQty = (l: ProductDto['recipe'][number], bases: number | null) => (bases === null ? '' : qtyInputText(recipeQty({ ...l, whole: isWholeUnit(l.unit) }, bases)));
+
+/** Мешки изменились: нетронутые строки шаблона — заново по рецептуре. */
+export function rescaleLines(lines: readonly BatchLine[], recipe: ProductDto['recipe'], bases: number | null): BatchLine[] {
+  return lines.map((l) => {
+    const own = recipe.find((r) => r.itemId === l.itemId);
+    return l.touched || !own ? l : { ...l, qty: templateQty(own, bases) };
+  });
+}
+
+/** Строки замеса → тело; полностью пустые и шаблонные без количества не входят. */
+export function buildBatchLines(lines: readonly BatchLine[], unitOfMaterial: (id: number) => StockUnit): { lines: { itemId: number; qty: number }[]; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const out: { itemId: number; qty: number }[] = [];
+  for (const l of lines) {
+    if (l.qty.trim() === '' && (l.itemId === null || !l.touched)) continue;
+    if (l.itemId === null) {
+      errors[`${l.key}.item`] = 'Выберите материал';
+      continue;
+    }
+    if (out.some((x) => x.itemId === l.itemId)) errors[`${l.key}.item`] = 'Материал уже есть';
+    const qty = parseUnitQty(l.qty, unitOfMaterial(l.itemId));
+    if (!qty.ok) errors[`${l.key}.qty`] = qty.error;
+    else out.push({ itemId: l.itemId, qty: qty.value });
+  }
+  return { lines: out, errors };
+}
+
+/** Стоимость строк по последнему закупу: неверные поля и материалы без закупа не считаются. */
+export function batchLinesCost(lines: readonly BatchLine[], materials: readonly Pick<MaterialDto, 'itemId' | 'unit' | 'last'>[]): number {
+  return lines.reduce((s, l) => {
+    const m = materials.find((x) => x.itemId === l.itemId);
+    const qty = m ? parseUnitQty(l.qty, m.unit) : null;
+    return s + (m && qty?.ok ? materialCost(qty.value, m.last) : 0);
+  }, 0);
+}
+
+// ——— расчёты
+
+/** Сумма больше нуля. */
+export function parsePositiveMoney(text: string): Parsed<number> {
+  const p = parseMoney(text);
+  return p.ok && p.value === 0 ? { ok: false, error: 'Введите сумму' } : p;
 }
 
 /** Отклонение выхода: «−0,7 %», «+3 %», «0 %»; нет — пусто. */

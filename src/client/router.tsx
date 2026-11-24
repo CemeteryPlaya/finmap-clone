@@ -28,6 +28,7 @@ import { OrdersTab } from './pages/workshop/OrdersTab';
 import { ProductsTab } from './pages/workshop/ProductsTab';
 import { PurchasesTab } from './pages/workshop/PurchasesTab';
 import { ReportsTab } from './pages/workshop/ReportsTab';
+import { SettlementsTab } from './pages/workshop/SettlementsTab';
 import { ShiftTab } from './pages/workshop/ShiftTab';
 import { WorkshopSalesPage } from './pages/analytics/WorkshopSalesPage';
 import { WorkshopIndex, WorkshopPage } from './pages/workshop/WorkshopPage';
@@ -107,6 +108,7 @@ export const router = createBrowserRouter([
               { path: 'purchases', element: <PurchasesTab /> },
               { path: 'products', element: <ProductsTab /> },
               { path: 'reports', element: <ReportsTab /> },
+              { path: 'settlements', element: <SettlementsTab /> },
               { path: '*', element: <WorkshopIndex /> },
             ],
           },

@@ -102,7 +102,7 @@ function View({ report, currency }: { report: WorkshopReport; currency: string }
         <Tile title="Продано на" value={formatMoney(sold.revenue, currency, MONEY_SCREEN_BEFORE)} accent>
           <Row label="Kaspi" value={money(sold.kaspi)} />
           <Row label="Наличные" value={money(sold.cash)} />
-          {sold.later !== 0 && <Row label="Оплатят позже" value={money(sold.later)} />}
+          {sold.later !== 0 && <Row label="Не оплачено" value={money(sold.later)} />}
           <Row label="Налог с Kaspi" value={money(sold.tax)} />
           <Row label="Пачек отпущено" value={formatQty(sold.packs)} />
         </Tile>
@@ -191,7 +191,7 @@ function Notes({ report, money }: { report: WorkshopReport; money: (v: number) =
     if (!p.pack || !p.plan) return [];
     const diff = p.pack.materials - p.plan.materials;
     if (Math.abs(diff) < 100) return [];
-    const short = Math.round((p.norm - p.packs) / QTY_SCALE);
+    const short = p.deviationBp === null ? 0 : Math.round((p.norm - p.packs) / QTY_SCALE);
     const why = short > 0 ? `вышло на ${short} меньше нормы` : short < 0 ? `вышло на ${-short} больше нормы` : 'изменились цены материалов или состав';
     return [`${p.name}: ${why}; материалы на пачку ${diff > 0 ? 'дороже' : 'дешевле'} плана на ${money(Math.abs(diff))}.`];
   });

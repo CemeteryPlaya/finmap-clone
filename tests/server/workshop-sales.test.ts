@@ -15,7 +15,7 @@ const NOV = 'from=2026-11-01&to=2026-11-30';
 async function night1() {
   const s = await w.openShift();
   for (const [productId, bases] of [[w.bread, 7200], [w.patyr, 2 * Q]]) await w.post(`${s.url}/batches`, { productId, bases });
-  await w.h.req('PUT', `${s.url}/outputs`, { outputs: [{ productId: w.bread, packs: 236 * Q }, { productId: w.patyr, packs: 90 * Q }] });
+  await w.bake(s.url, [[w.bread, 236], [w.patyr, 90]]);
   await release(s.url, 'Машина 1', [[w.bread, 100], [w.patyr, 40]]);
   await release(s.url, 'машина 1', [[w.bread, 60]], 'later');
   await w.post(`${s.url}/moves`, { kind: 'return', productId: w.bread, returnedQty: 10 * Q, replacedQty: 5 * Q, reason: 'unsold' });

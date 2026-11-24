@@ -169,6 +169,20 @@
       "when": 1795472120328,
       "tag": "0023_workshop_postings",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1795528334784,
+      "tag": "0024_workshop_settlements",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1795528338191,
+      "tag": "0025_workshop_postings_drop",
+      "breakpoints": true
     }
   ]
 }

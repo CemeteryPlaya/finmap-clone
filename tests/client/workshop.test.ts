@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { itemsForWarehouse } from '../../src/client/lib/stock-view';
-import { buildProduct, buildRelease, deviationText, effectiveWorkshop, packsText, parseBases, parsePacks, parsePercent, priceChange, releaseTotal, shareText, showStockTab, workshopHref, type ProductDraft } from '../../src/client/lib/workshop';
+import { batchLinesCost, buildBatchLines, buildProduct, buildRelease, deviationText, effectiveWorkshop, packsText, parseBases, parsePacks, parsePercent, priceChange, releaseTotal, rescaleLines, shareText, showStockTab, templateLines, workshopHref, type ProductDraft } from '../../src/client/lib/workshop';
 import type { PriceRow, Workshop } from '../../src/shared/workshop/types';
 
 const shop = (projectId: number, archived = false): Workshop => ({
@@ -54,15 +54,38 @@ describe('поля смены', () => {
       { productId: 1, left: 116_000, price: 70_000 },
       { productId: 2, left: 50_000, price: 60_000 },
     ];
-    const lines = [
-      { productId: 1, text: '100' },
-      { productId: 2, text: '' },
-    ];
-    expect(buildRelease(lines, rows, 'kaspi', ' Машина 1 ')).toEqual({ ok: true, value: { kind: 'release', who: 'Машина 1', payment: 'kaspi', lines: [{ itemId: 1, qty: 100_000 }] }, errors: {} });
-    expect(releaseTotal([...lines, { productId: 2, text: '40' }], rows)).toBe(9_400_000);
-    expect(buildRelease([{ productId: 1, text: '117' }], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { 1: 'Остаток 116' } });
-    expect(buildRelease([{ productId: 1, text: '1,5' }], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { 1: 'Пачки — целым числом' } });
+    const line = (key: number, productId: number | null, text: string) => ({ key, productId, text });
+    const lines = [line(0, 1, '100'), line(1, null, '')];
+    expect(buildRelease(lines, rows, 'later', ' Машина 1 ')).toEqual({ ok: true, value: { kind: 'release', who: 'Машина 1', payment: 'later', lines: [{ itemId: 1, qty: 100_000 }] }, errors: {} });
+    expect(releaseTotal([...lines, line(2, 2, '40')], rows)).toBe(9_400_000);
+    expect(buildRelease([line(5, 1, '117')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '5.qty': 'Остаток 116' } });
+    expect(buildRelease([line(5, 1, '1,5')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '5.qty': 'Пачки — целым числом' } });
+    expect(buildRelease([line(5, null, '3'), line(6, 1, '')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '5.item': 'Выберите изделие', '6.qty': 'Введите число пачек' } });
+    expect(buildRelease([line(5, 1, '1'), line(6, 1, '2')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '6.item': 'Изделие уже выбрано' } });
     expect(buildRelease([], rows, 'kaspi', '')).toMatchObject({ ok: false, error: 'Укажите, сколько пачек забрали' });
+  });
+
+  it('замес: шаблон строками; мешки меняют только нетронутые; пустые не входят; стоимость по закупу', () => {
+    const recipe = [
+      { itemId: 1, qty: 50_000, name: 'Мука', unit: 'kg' as const, archivedAt: null, last: null, cost: 0 },
+      { itemId: 2, qty: 1_500, name: 'Яйца', unit: 'pcs' as const, archivedAt: null, last: null, cost: 0 },
+    ];
+    const unit = (id: number) => (id === 2 ? ('pcs' as const) : ('kg' as const));
+    const empty = templateLines(recipe, null);
+    expect(empty.map((l) => [l.itemId, l.qty])).toEqual([[1, ''], [2, '']]);
+    expect(buildBatchLines(empty, unit)).toEqual({ lines: [], errors: {} });
+    const typed = empty.map((l) => (l.itemId === 1 ? { ...l, qty: '47,35', touched: true } : l));
+    // штучный материал — целым вверх, введённое руками не меняется
+    expect(rescaleLines(typed, recipe, 3_000).map((l) => l.qty)).toEqual(['47,35', '5']);
+    expect(buildBatchLines(rescaleLines(typed, recipe, 3_000), unit).lines).toEqual([{ itemId: 1, qty: 47_350 }, { itemId: 2, qty: 5_000 }]);
+    const bad = [
+      { key: 0, itemId: null, qty: '5', touched: true },
+      { key: 1, itemId: 2, qty: '1,5', touched: true },
+      { key: 2, itemId: 1, qty: '2', touched: true },
+      { key: 3, itemId: 1, qty: '3', touched: true },
+    ];
+    expect(Object.keys(buildBatchLines(bad, unit).errors)).toEqual(['0.item', '1.qty', '3.item']);
+    expect(batchLinesCost(typed, [{ itemId: 1, unit: 'kg', last: { amount: 22_000, qty: 1_000, at: '', docId: 1 } }])).toBe(1_041_700);
   });
 
   it('тексты: пачки, отклонение, доли', () => {

@@ -765,12 +765,14 @@ export const workshopShifts = sqliteTable(
     outputDocId: integer('output_doc_id').references(() => stockDocs.id),
     /** «Инвентаризация» полки при закрытии. */
     countDocId: integer('count_doc_id').references(() => stockDocs.id),
+    /** Зарплата за смену, вручную; не указана — null. */
+    wage: integer('wage'),
     version: integer('version').notNull().default(1),
   },
   (t) => [index('workshop_shifts_project_idx').on(t.projectId, t.labelDate)],
 );
 
-/** Замес: мешки (тысячные) изделия; материалы и зарплата зафиксированы в момент замеса. */
+/** Замес: мешки (тысячные; 0 — не указаны) изделия; материалы зафиксированы в момент замеса. `wage` — по ставке карточки, подсказка. */
 export const workshopBatches = sqliteTable(
   'workshop_batches',
   {
@@ -792,6 +794,44 @@ export const workshopBatches = sqliteTable(
     missingPrice: integer('missing_price', { mode: 'boolean' }).notNull(),
   },
   (t) => [index('workshop_batches_shift_idx').on(t.shiftId), index('workshop_batches_product_idx').on(t.productId)],
+);
+
+/** Материал замеса: сколько ушло на самом деле и стоимость по цене последнего закупа. */
+export const workshopBatchLines = sqliteTable(
+  'workshop_batch_lines',
+  {
+    batchId: integer('batch_id')
+      .notNull()
+      .references(() => workshopBatches.id, { onDelete: 'cascade' }),
+    itemId: integer('item_id')
+      .notNull()
+      .references(() => stockItems.id),
+    qty: integer('qty').notNull(),
+    cost: integer('cost').notNull(),
+    position: integer('position').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.batchId, t.itemId] }), index('workshop_batch_lines_item_idx').on(t.itemId)],
+);
+
+/** Запись выхода: пачки из замеса; batch_id пусто — из всех замесов изделия. Сумма записей — `workshop_outputs`. */
+export const workshopOutputEntries = sqliteTable(
+  'workshop_output_entries',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    shiftId: integer('shift_id')
+      .notNull()
+      .references(() => workshopShifts.id),
+    productId: integer('product_id')
+      .notNull()
+      .references(() => workshopProducts.itemId),
+    batchId: integer('batch_id').references(() => workshopBatches.id, { onDelete: 'set null' }),
+    packs: integer('packs').notNull(),
+    at: text('at').notNull(),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [index('workshop_output_entries_shift_idx').on(t.shiftId), index('workshop_output_entries_batch_idx').on(t.batchId), index('workshop_output_entries_product_idx').on(t.productId)],
 );
 
 /** Выход изделия за смену; суммы — после закрытия смены (§5). */
@@ -838,22 +878,50 @@ export const workshopMoves = sqliteTable(
   (t) => [index('workshop_moves_shift_idx').on(t.shiftId), index('workshop_moves_product_idx').on(t.productId)],
 );
 
-/** Доход смены в журнале: при закрытии (по способу оплаты) или по отпуску «Оплатит позже» (move_id). */
-export const workshopPostings = sqliteTable(
-  'workshop_postings',
+/**
+ * Расчёты с реализатором (спецификация 2026-11-24-workshop-settlements): оплата — доход в журнале, её сумма и дата — операции;
+ * поправка долга — без операции, со своей датой и суммой со знаком (плюс — долг больше).
+ */
+export const workshopPayments = sqliteTable(
+  'workshop_payments',
   {
-    operationId: integer('operation_id')
-      .primaryKey()
-      .references(() => operations.id, { onDelete: 'cascade' }),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id),
+    kind: text('kind', { enum: ['payment', 'adjust'] }).notNull(),
+    operationId: integer('operation_id').references(() => operations.id, { onDelete: 'cascade' }),
+    method: text('method', { enum: ['kaspi', 'cash'] }),
+    /** Точка, которая заплатила; пусто — общая оплата. */
+    who: text('who'),
+    /** Оплата этого отпуска. */
+    moveId: integer('move_id').references(() => workshopMoves.id, { onDelete: 'set null' }),
+    date: text('date'),
+    amount: integer('amount'),
+    comment: text('comment'),
+    /** Удалена в «Расчётах» или заменена: операцию восстановить нельзя. */
+    removedAt: text('removed_at'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: text('created_at').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [index('workshop_payments_project_idx').on(t.projectId), index('workshop_payments_operation_idx').on(t.operationId), index('workshop_payments_move_idx').on(t.moveId)],
+);
+
+/** За какие смены оплата; пусто — за старые первыми. */
+export const workshopPaymentShifts = sqliteTable(
+  'workshop_payment_shifts',
+  {
+    paymentId: integer('payment_id')
+      .notNull()
+      .references(() => workshopPayments.id, { onDelete: 'cascade' }),
     shiftId: integer('shift_id')
       .notNull()
       .references(() => workshopShifts.id),
-    moveId: integer('move_id').references(() => workshopMoves.id),
-    payment: text('payment', { enum: ['kaspi', 'cash'] }).notNull(),
-    /** Доход больше не действует (смену открыли заново, оплату провели снова, отпуск изменили): операцию нельзя восстановить. */
-    superseded: integer('superseded', { mode: 'boolean' }).notNull().default(false),
   },
-  (t) => [index('workshop_postings_shift_idx').on(t.shiftId), index('workshop_postings_move_idx').on(t.moveId)],
+  (t) => [primaryKey({ columns: [t.paymentId, t.shiftId] }), index('workshop_payment_shifts_shift_idx').on(t.shiftId)],
 );
 
 /** Строка заявки на дату смены. */

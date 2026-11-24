@@ -1,23 +1,24 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { useOutletContext, useSearchParams } from 'react-router';
-import { formatDateRu, formatDateTime, timeOfDay } from '../../../shared/dates';
+import { Link, useOutletContext, useSearchParams } from 'react-router';
+import { formatDateRu, formatDateTime, timeOfDay, todayInTimezone } from '../../../shared/dates';
 import { formatMoney, MONEY_SCREEN } from '../../../shared/money';
 import { formatQty, QTY_SCALE, UNIT_LABELS } from '../../../shared/stock-qty';
 import { WORKSHOP_PAYMENT_LABELS } from '../../../shared/schemas/workshop';
-import type { BatchDto, MoveDto, ShiftDto, ShiftRowDto } from '../../../shared/workshop/types';
+import type { BatchDto, MoveDto, OutputEntryDto, ShiftDto, ShiftRowDto } from '../../../shared/workshop/types';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { alertClass, btnPrimary, btnSecondary, btnSmall, inputClass, noticeClass } from '../../components/ui';
-import { BatchDialog, CloseDialog, InternalDialog, OutputDialog, ReleaseDialog, ReturnDialog } from '../../components/workshop/ShiftDialogs';
-import { ItemLink } from '../../components/workshop/ItemLink';
+import { BatchDialog, batchText, CloseDialog, InternalDialog, OutputDialog, ReleaseDialog, ReturnDialog, WageDialog } from '../../components/workshop/ShiftDialogs';
+import { ItemLink, linkClass } from '../../components/workshop/ItemLink';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/query';
-import { deviationText, useMaterials, useProducts, useShift, useShifts, workshopRequest } from '../../lib/workshop';
+import { deviationText, packsText, useMaterials, useProducts, useShift, useShifts, workshopHref, workshopRequest } from '../../lib/workshop';
 import type { WorkshopOutletContext } from './WorkshopPage';
 
 type Open =
   | { kind: 'batch'; batch: BatchDto | null }
-  | { kind: 'output' }
+  | { kind: 'output'; entry: OutputEntryDto | null }
+  | { kind: 'wage' }
   | { kind: 'release'; move: MoveDto | null }
   | { kind: 'return'; move: MoveDto | null }
   | { kind: 'internal'; move: MoveDto | null }
@@ -106,6 +107,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
   if (!products.data || !materials.data || !meta.data) return <Pending queries={[products, materials, meta]} />;
 
   const tz = meta.data.timezone;
+  const today = todayInTimezone(tz, new Date());
   const money = (v: number) => formatMoney(v, company.baseCurrency, MONEY_SCREEN);
   const editable = !readOnly && shift.closedAt === null;
   const show = (next: Open) => {
@@ -118,7 +120,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
     setPending(true);
     setError(null);
     try {
-      await workshopRequest(company.id, `/${workshop.projectId}/shifts/${shift.id}${path}`, 'POST', body, { money: true });
+      await workshopRequest(company.id, `/${workshop.projectId}/shifts/${shift.id}${path}`, 'POST', body);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Ошибка сервера');
     } finally {
@@ -132,7 +134,19 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
     </ItemLink>
   );
   const total = (f: (r: ShiftRowDto) => number) => shift.rows.reduce((s, r) => s + f(r), 0);
-  const deleted = shift.postings.filter((p) => p.deleted);
+  const nameOf = (id: number) => shift.rows.find((r) => r.productId === id)?.name ?? '';
+  const pay = async (m: MoveDto, method: 'kaspi' | 'cash') => {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      await workshopRequest(company.id, `/${workshop.projectId}/payments`, 'POST', { kind: 'payment', date: today, amount: m.rest, method, who: m.who, shiftIds: [shift.id], moveId: m.id }, { money: true });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Ошибка сервера');
+    } finally {
+      setPending(false);
+    }
+  };
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
@@ -160,7 +174,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
           {(
             [
               ['+ Замес', { kind: 'batch', batch: null }],
-              ['+ Выход', { kind: 'output' }],
+              ['+ Выход', { kind: 'output', entry: null }],
               ['+ Отпуск', { kind: 'release', move: null }],
               ['Возврат', { kind: 'return', move: null }],
               ['Внутренний расход', { kind: 'internal', move: null }],
@@ -182,12 +196,6 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
           {error}
         </p>
       )}
-      {deleted.length > 0 && (
-        <p className={`${alertClass} mb-0`}>
-          Доход смены удалён в журнале: {deleted.map((p) => money(p.amount)).join(', ')}. Верните его в истории действий или откройте смену заново и закройте.
-        </p>
-      )}
-
       {shift.rows.length === 0 ? (
         <p className={noticeClass}>Изделий пока нет — добавьте их во вкладке «Изделия и материалы».</p>
       ) : (
@@ -281,38 +289,105 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                   editLabel={`Изменить замес ${row?.name ?? ''} ${timeOfDay(b.at, tz)}`}
                   text={
                     <>
-                      {timeOfDay(b.at, tz)} {row && !editable ? product(row) : (row?.name ?? '')}, {formatQty(b.bases)} × {row?.baseLabel ?? 'мешок'}
+                      {timeOfDay(b.at, tz)} {row && !editable ? product(row) : (row?.name ?? '')}
+                      {b.bases > 0 && `, ${formatQty(b.bases)} × ${row?.baseLabel ?? 'мешок'}`}
                     </>
                   }
-                  note={b.missingPrice ? 'не у всех материалов есть цена закупа' : undefined}
+                  note={[
+                    editable ? batchText(b, 50) : batchLinks(b, company.id, workshop.projectId),
+                    b.packs !== null && `вышло ${formatQty(b.packs)}${b.packs > 0 ? `, материалов на пачку ${money(Math.round((b.materials * QTY_SCALE) / b.packs))}` : ''}`,
+                    b.missingPrice && 'не у всех материалов есть цена закупа',
+                  ]
+                    .filter(Boolean)
+                    .map((part, i) => (
+                      <span key={i} className="block">
+                        {part}
+                      </span>
+                    ))}
                   value={money(b.materials)}
                 />
               );
             })}
           </ul>
+          {shift.materials.length > 0 && (
+            <div className="mt-2 border-t border-card pt-2">
+              <h3 className="mb-1 text-sm font-semibold">Общий расход за смену</h3>
+              <ul aria-label="Общий расход за смену" className="grid gap-0.5 text-sm">
+                {shift.materials.map((m) => (
+                  <li key={m.itemId} className="grid grid-cols-[minmax(0,1fr)_auto_6.5rem] gap-3">
+                    <span className="min-w-0 truncate">
+                      <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="material" itemId={m.itemId}>
+                        {m.name}
+                      </ItemLink>
+                    </span>
+                    <span className="tabular-nums">
+                      {formatQty(m.qty)} {UNIT_LABELS[m.unit]}
+                    </span>
+                    <span className="text-right tabular-nums">{money(m.cost)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="mt-2 flex justify-between border-t border-card pt-2 font-semibold">
             <span>Материалов списано со склада</span>
-            <span className="tabular-nums">{money(shift.totals.materials)}</span>
+            <span className="tabular-nums">{money(shift.batches.reduce((t, b) => t + b.materials, 0))}</span>
           </p>
         </section>
 
-        <section aria-label="Отпуск и возврат" className={card}>
+        <section aria-label="Выход" className={card}>
+          <h2 className="mb-2 font-semibold">Выход</h2>
+          {shift.outputs.length === 0 && <p className="text-sm text-muted">Выход пока не записан.</p>}
+          <ul className="grid gap-1">
+            {shift.outputs.map((o) => {
+              const b = shift.batches.find((x) => x.id === o.batchId);
+              const row = shift.rows.find((r) => r.productId === o.productId);
+              return (
+                <Line
+                  key={o.id}
+                  onEdit={editable ? () => show({ kind: 'output', entry: o }) : undefined}
+                  editLabel={`Изменить выход ${nameOf(o.productId)} ${timeOfDay(o.at, tz)}`}
+                  text={
+                    <>
+                      {timeOfDay(o.at, tz)} {row && !editable ? product(row) : nameOf(o.productId)}
+                    </>
+                  }
+                  note={b ? `из замеса ${timeOfDay(b.at, tz)}: ${batchText(b)}` : 'из всех замесов изделия'}
+                  value={`${formatQty(o.packs)} ${packsText(o.packs)}`}
+                />
+              );
+            })}
+          </ul>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-card pt-2 font-semibold">
+            <span>Зарплата за смену</span>
+            <span className="flex items-center gap-3">
+              <span className="tabular-nums">{shift.wage === null ? 'не указана' : money(shift.wage)}</span>
+              {editable && (
+                <button type="button" aria-haspopup="dialog" onClick={() => show({ kind: 'wage' })} className={`${btnSmall} min-h-11 bg-card!`}>
+                  {shift.wage === null ? 'Указать зарплату' : 'Изменить зарплату'}
+                </button>
+              )}
+            </span>
+          </div>
+        </section>
+
+        <section aria-label="Отпуск и возврат" className={`${card} md:col-span-2`}>
           <h2 className="mb-2 font-semibold">Отпуск и возврат</h2>
           {shift.moves.length === 0 && <p className="text-sm text-muted">Пока ничего не отпускали.</p>}
           <ul className="grid gap-1">
             {shift.moves.map((m) => (
               <Line
                 key={m.id}
-                onEdit={editable && !m.paid ? () => editMove(m) : undefined}
+                onEdit={editable ? () => editMove(m) : undefined}
                 editLabel={`Изменить: ${MOVE_TITLE[m.kind]} ${timeOfDay(m.at, tz)}`}
                 text={`${timeOfDay(m.at, tz)} ${m.kind === 'release' ? (m.who ?? MOVE_TITLE.release) : `${MOVE_TITLE[m.kind]}${m.who ? `: ${m.who}` : ''}`}`}
-                note={editable && !m.paid ? moveNote(m, shift) : moveLinks(m, shift, company.id, workshop.projectId)}
+                note={editable ? moveNote(m, shift, money) : moveLinks(m, shift, company.id, workshop.projectId, money)}
                 value={m.kind === 'release' ? money(m.total) : ''}
                 extra={
-                  m.payment === 'later' && !m.paid && !readOnly ? (
-                    <span className="flex gap-2">
-                      {(['kaspi', 'cash'] as const).map((k) => (
-                        <button key={k} type="button" disabled={pending} onClick={() => void act(`/moves/${m.id}/paid`, { payment: k })} className={`${btnSmall} min-h-11 bg-card!`}>
+                  m.kind === 'release' && m.rest > 0 && !readOnly ? (
+                    <span className="flex flex-wrap gap-2">
+                      {(['cash', 'kaspi'] as const).map((k) => (
+                        <button key={k} type="button" disabled={pending} onClick={() => void pay(m, k)} className={`${btnSmall} min-h-11 bg-card!`}>
                           Оплачено: {WORKSHOP_PAYMENT_LABELS[k]}
                         </button>
                       ))}
@@ -327,8 +402,13 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
             <span className="tabular-nums">{money(shift.totals.revenue)}</span>
           </p>
           {shift.totals.unpaid > 0 && (
-            <p className="flex justify-between text-sm text-expense-strong">
-              <span>Не оплачено</span>
+            <p className="flex flex-wrap justify-between gap-x-3 text-sm text-expense-strong">
+              <span>
+                Не оплачено
+                <Link to={workshopHref(company.id, 'settlements', workshop.projectId)} className={`${linkClass} ml-2`}>
+                  Расчёты
+                </Link>
+              </span>
               <span className="tabular-nums">{money(shift.totals.unpaid)}</span>
             </p>
           )}
@@ -336,15 +416,16 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
       </div>
 
       {open?.kind === 'batch' && <BatchDialog key={open.key} {...common} products={products.data} materials={materials.data} batch={open.batch} />}
-      {open?.kind === 'output' && <OutputDialog key={open.key} {...common} />}
-      {open?.kind === 'release' && <ReleaseDialog key={open.key} {...common} move={open.move} />}
+      {open?.kind === 'output' && <OutputDialog key={open.key} {...common} entry={open.entry} timeZone={tz} />}
+      {open?.kind === 'wage' && <WageDialog key={open.key} {...common} />}
+      {open?.kind === 'release' && <ReleaseDialog key={open.key} {...common} move={open.move} today={today} />}
       {open?.kind === 'return' && <ReturnDialog key={open.key} {...common} move={open.move} />}
       {open?.kind === 'internal' && <InternalDialog key={open.key} {...common} move={open.move} materials={materials.data} />}
       {open?.kind === 'close' && <CloseDialog key={open.key} {...common} />}
       <ConfirmDialog
         open={confirmReopen}
         title="Открыть смену заново?"
-        text="Доход этой смены будет удалён из журнала, пересчёт полки отменён. После правок закройте смену снова."
+        text="Пересчёт полки будет отменён, оплаты останутся. После правок закройте смену снова."
         confirmLabel="Открыть заново"
         onConfirm={() => {
           setConfirmReopen(false);
@@ -356,18 +437,24 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
   );
 }
 
-const payText = (m: MoveDto) => (m.payment ? `${m.payment === 'later' && m.paid ? 'оплачено' : WORKSHOP_PAYMENT_LABELS[m.payment]}` : '');
-const lineQty = (l: MoveDto['lines'][number]) => `${formatQty(l.qty)}${l.unit === 'pack' ? '' : ` ${UNIT_LABELS[l.unit]}`}`;
+type Money = (v: number) => string;
+/** Оплата отпуска: «Kaspi», «в долг», «осталось 12 000 ₸», «оплачено». */
+function payText(m: MoveDto, money: Money): string {
+  if (m.kind !== 'release') return '';
+  if (m.rest === 0) return m.payment === 'kaspi' || m.payment === 'cash' ? WORKSHOP_PAYMENT_LABELS[m.payment] : 'оплачено';
+  return m.rest === m.total ? 'в долг' : `осталось ${money(m.rest)}`;
+}
+const lineQty = (l: Pick<MoveDto['lines'][number], 'qty' | 'unit'>) => `${formatQty(l.qty)}${l.unit === 'pack' ? '' : ` ${UNIT_LABELS[l.unit]}`}`;
 const returnText = (m: MoveDto) => `вернули ${formatQty(m.returnedQty ?? 0)}, выдали ${formatQty(m.lines[0]?.qty ?? 0)}`;
 
 /** Состав движения текстом — внутри кнопки «Изменить», где ссылок быть не может. */
-function moveNote(m: MoveDto, shift: ShiftDto): string {
+function moveNote(m: MoveDto, shift: ShiftDto, money: Money): string {
   if (m.kind === 'return') return `${shift.rows.find((r) => r.productId === m.productId)?.name ?? ''}: ${returnText(m)}`;
-  return [m.lines.map((l) => `${l.name} ${lineQty(l)}`).join(', '), payText(m)].filter(Boolean).join(' · ');
+  return [m.lines.map((l) => `${l.name} ${lineQty(l)}`).join(', '), payText(m, money)].filter(Boolean).join(' · ');
 }
 
 /** То же ссылками: изделие — карточка, материал внутреннего расхода — история закупа. */
-function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: number): ReactNode {
+function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: number, money: Money): ReactNode {
   const link = (itemId: number, name: string) => (
     <ItemLink companyId={companyId} workshopId={workshopId} kind={shift.rows.some((r) => r.productId === itemId) ? 'product' : 'material'} itemId={itemId}>
       {name}
@@ -380,7 +467,7 @@ function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: n
       </>
     );
   }
-  const pay = payText(m);
+  const pay = payText(m, money);
   return (
     <>
       {m.lines.map((l, i) => (
@@ -394,8 +481,21 @@ function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: n
   );
 }
 
+/** Материалы замеса ссылками на историю закупа. */
+function batchLinks(b: BatchDto, companyId: number, workshopId: number): ReactNode {
+  return b.lines.map((l, i) => (
+    <Fragment key={l.itemId}>
+      {i > 0 && ', '}
+      <ItemLink companyId={companyId} workshopId={workshopId} kind="material" itemId={l.itemId}>
+        {l.name}
+      </ItemLink>{' '}
+      {lineQty(l)}
+    </Fragment>
+  ));
+}
+
 function Norm({ row }: { row: ShiftRowDto }) {
-  if (row.bases === 0) return null;
+  if (row.norm === 0) return null;
   const norm = Math.round(row.norm / QTY_SCALE) * QTY_SCALE;
   return (
     <span className={`block text-xs ${row.outOfTolerance ? 'font-semibold text-expense-strong' : 'text-muted'}`}>

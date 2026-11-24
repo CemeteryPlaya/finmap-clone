@@ -35,6 +35,8 @@ export interface WorkshopWorld {
   openShift(): Promise<{ id: number; url: string }>;
   shift(url: string): Promise<any>;
   row(url: string, productId: number): Promise<any>;
+  /** Выход: строки [изделие, пачек] — по записи на строку, из всех замесов изделия. */
+  bake(url: string, list: [number, number][]): Promise<void>;
 }
 
 export const breadBody = (w: Pick<WorkshopWorld, 'flour' | 'yeast' | 'oil' | 'salt'>) => ({
@@ -110,8 +112,11 @@ export async function workshopWorld(now = NOW): Promise<WorkshopWorld> {
   };
   const shift = async (url: string) => (await get(url)).shift;
   const row = async (url: string, productId: number) => (await shift(url)).rows.find((r: any) => r.productId === productId);
+  const bake = async (url: string, list: [number, number][]) => {
+    for (const [productId, n] of list) await post(`${url}/outputs`, { productId, packs: n * Q });
+  };
   const clock = (at: string) => {
     t = at;
   };
-  return { clock, openShift, shift, row, h, cid, pid, pid2, wh, wh2, base, ws, stock, ...m, bread, patyr, post, get, buy };
+  return { clock, openShift, shift, row, bake, h, cid, pid, pid2, wh, wh2, base, ws, stock, ...m, bread, patyr, post, get, buy };
 }

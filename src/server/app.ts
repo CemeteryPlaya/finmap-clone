@@ -81,10 +81,12 @@ import { registerStockRoutes } from './modules/stock/routes';
 import { createStockWarehousesService } from './modules/stock/warehouses';
 import { createWorkshopClose } from './modules/workshop/close';
 import { createWorkshopOrders } from './modules/workshop/orders';
+import { createWorkshopPayments } from './modules/workshop/payments';
 import { createWorkshopProducts } from './modules/workshop/products';
 import { createWorkshopReports } from './modules/workshop/reports';
 import { createWorkshopSales } from './modules/workshop/sales';
 import { registerWorkshopRoutes } from './modules/workshop/routes';
+import { createWorkshopSettlements } from './modules/workshop/settlements';
 import { createWorkshopShifts } from './modules/workshop/shifts';
 import { createSplitPresetsService } from './modules/split-presets/service';
 import { registerCompaniesRoutes } from './modules/companies/routes';
@@ -243,6 +245,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const workshopShifts = createWorkshopShifts({ db, audit, docs: stockDocs, timezone: config.timezone, now });
   const workshopProducts = createWorkshopProducts({ db, audit, catalog: stockCatalog, timezone: config.timezone, now });
+  const workshopPayments = createWorkshopPayments({ db, audit, operations, timezone: config.timezone, now });
   registerWorkshopRoutes(app, {
     db,
     downloads,
@@ -251,7 +254,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     sales: createWorkshopSales({ db, timezone: config.timezone, now }),
     orders: createWorkshopOrders({ db, audit, products: workshopProducts, now }),
     shifts: workshopShifts,
-    closing: createWorkshopClose({ db, audit, docs: stockDocs, operations, shifts: workshopShifts, timezone: config.timezone, now }),
+    closing: createWorkshopClose({ db, audit, docs: stockDocs, payments: workshopPayments, shifts: workshopShifts, timezone: config.timezone, now }),
+    payments: workshopPayments,
+    settlements: createWorkshopSettlements({ db, timezone: config.timezone, now }),
   });
   const senetConnections = createSenetConnections({ db, audit, config, secrets: (create) => loadSecrets(config, { create }), now });
   const senetPosting = createSenetPosting({ db, operations, audit, timezone: config.timezone, now });

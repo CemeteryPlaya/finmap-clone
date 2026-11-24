@@ -10,8 +10,7 @@ const PERIOD = 'from=2026-11-01&to=2026-11-30&step=month&stock=1';
 
 const bake = async (url: string, productId: number, bases: number, packs: number) => {
   await w.post(`${url}/batches`, { productId, bases });
-  const res = await w.h.req('PUT', `${url}/outputs`, { outputs: [{ productId, packs: packs * Q }] });
-  if (res.statusCode !== 200) throw new Error(res.body);
+  await w.bake(url, [[productId, packs]]);
 };
 const sell = (url: string, productId: number, n: number) => w.post(`${url}/moves`, { kind: 'release', payment: 'kaspi', lines: [{ itemId: productId, qty: n * Q }] });
 
@@ -37,7 +36,7 @@ describe('«Прибыль» со складом и цех', () => {
     const s = await w.openShift();
     await w.post(`${s.url}/batches`, { productId: w.bread, bases: Q });
     w.clock('2026-11-24T01:00:00.000Z');
-    await w.h.req('PUT', `${s.url}/outputs`, { outputs: [{ productId: w.bread, packs: 33 * Q }] });
+    await w.bake(s.url, [[w.bread, 33]]);
     await sell(s.url, w.bread, 20);
     await w.post(`${s.url}/close`, { version: 1 });
     const { rows } = await pnl('from=2026-11-23&to=2026-11-24&step=day&stock=1');

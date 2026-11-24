@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { formatQty } from '../../../shared/stock-qty';
 import type { Executor } from '../../db/client';
 import { first, rows } from '../../db/raw';
-import { workshopBatches, workshopOutputs, workshopShifts } from '../../db/schema';
+import { workshopBatches, workshopOutputEntries, workshopOutputs, workshopShifts } from '../../db/schema';
 import { AppError } from '../../errors';
 import type { StockDocsService } from '../stock/docs';
 import type { Workshop } from './scope';
@@ -83,8 +83,12 @@ export async function assertNotNegative(ex: Executor, warehouseId: number, itemI
 }
 
 export interface ProductSum {
+  batches: number;
+  /** Мешки указаны у всех замесов — норма есть. */
+  normed: boolean;
   bases: number;
   materials: number;
+  /** Мешки по ставке карточки — подсказка к зарплате смены. */
   wage: number;
 }
 
@@ -92,8 +96,8 @@ export interface ProductSum {
 export function sumBatches(batches: readonly BatchRow[]): Map<number, ProductSum> {
   const out = new Map<number, ProductSum>();
   for (const b of batches) {
-    const s = out.get(b.productId) ?? { bases: 0, materials: 0, wage: 0 };
-    out.set(b.productId, { bases: s.bases + b.bases, materials: s.materials + b.materials, wage: s.wage + b.wage });
+    const s = out.get(b.productId) ?? { batches: 0, normed: true, bases: 0, materials: 0, wage: 0 };
+    out.set(b.productId, { batches: s.batches + 1, normed: s.normed && b.bases > 0, bases: s.bases + b.bases, materials: s.materials + b.materials, wage: s.wage + b.wage });
   }
   return out;
 }
@@ -104,6 +108,22 @@ export function batchesOf(ex: Executor, shiftIds: readonly number[]): Promise<Ba
 
 export function outputsOf(ex: Executor, shiftIds: readonly number[]): Promise<(typeof workshopOutputs.$inferSelect)[]> {
   return ex.select().from(workshopOutputs).where(inArray(workshopOutputs.shiftId, [...shiftIds, -1]));
+}
+
+export function entriesOf(ex: Executor, shiftId: number): Promise<(typeof workshopOutputEntries.$inferSelect)[]> {
+  return ex.select().from(workshopOutputEntries).where(eq(workshopOutputEntries.shiftId, shiftId)).orderBy(workshopOutputEntries.at, workshopOutputEntries.id);
+}
+
+/** Выход изделий — сумма записей; записи изделия без замесов снимаются (§6). */
+export async function syncOutputs(tx: Executor, shiftId: number): Promise<void> {
+  const sums = sumBatches(await batchesOf(tx, [shiftId]));
+  const totals = new Map<number, number>();
+  for (const e of await entriesOf(tx, shiftId)) {
+    if (sums.has(e.productId)) totals.set(e.productId, (totals.get(e.productId) ?? 0) + e.packs);
+    else await tx.delete(workshopOutputEntries).where(eq(workshopOutputEntries.id, e.id));
+  }
+  await tx.delete(workshopOutputs).where(eq(workshopOutputs.shiftId, shiftId));
+  if (totals.size > 0) await tx.insert(workshopOutputs).values([...totals].map(([productId, packs]) => ({ shiftId, productId, packs })));
 }
 
 /**

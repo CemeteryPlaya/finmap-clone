@@ -44,9 +44,12 @@ const t = toPgTables({
   workshopRecipeLines: sqlite.workshopRecipeLines,
   workshopShifts: sqlite.workshopShifts,
   workshopBatches: sqlite.workshopBatches,
+  workshopBatchLines: sqlite.workshopBatchLines,
   workshopOutputs: sqlite.workshopOutputs,
+  workshopOutputEntries: sqlite.workshopOutputEntries,
   workshopMoves: sqlite.workshopMoves,
-  workshopPostings: sqlite.workshopPostings,
+  workshopPayments: sqlite.workshopPayments,
+  workshopPaymentShifts: sqlite.workshopPaymentShifts,
   workshopOrders: sqlite.workshopOrders,
   senetConnections: sqlite.senetConnections,
   senetOffices: sqlite.senetOffices,
@@ -112,9 +115,12 @@ export const workshopProducts = t.workshopProducts;
 export const workshopRecipeLines = t.workshopRecipeLines;
 export const workshopShifts = t.workshopShifts;
 export const workshopBatches = t.workshopBatches;
+export const workshopBatchLines = t.workshopBatchLines;
 export const workshopOutputs = t.workshopOutputs;
+export const workshopOutputEntries = t.workshopOutputEntries;
 export const workshopMoves = t.workshopMoves;
-export const workshopPostings = t.workshopPostings;
+export const workshopPayments = t.workshopPayments;
+export const workshopPaymentShifts = t.workshopPaymentShifts;
 export const workshopOrders = t.workshopOrders;
 export const senetConnections = t.senetConnections;
 export const senetOffices = t.senetOffices;

@@ -13,7 +13,8 @@ const release = (url: string, lines: [number, number][], payment = 'kaspi') => w
 async function shift() {
   const s = await w.openShift();
   for (const [productId, bases] of [[w.bread, 3600], [w.bread, 3600], [w.patyr, 2 * Q]]) await w.post(`${s.url}/batches`, { productId, bases });
-  await w.h.req('PUT', `${s.url}/outputs`, { outputs: [{ productId: w.bread, packs: 236 * Q }, { productId: w.patyr, packs: 90 * Q }] });
+  await w.bake(s.url, [[w.bread, 236], [w.patyr, 90]]);
+  await w.h.req('PUT', `${s.url}/wage`, { wage: 20_400 * T });
   await release(s.url, [[w.bread, 220], [w.patyr, 83]]);
   return s;
 }
@@ -27,11 +28,11 @@ describe('отчёт цеха', () => {
     const r = await report(`shift=${s.id}`);
     expect(r.baked).toEqual({ materials: 120_924 * T, wage: 20_400 * T, overhead: 9_330 * T, tax: 2_192 * T, total: 152_846 * T, packs: 326 * Q });
     expect(r.sold).toEqual({ revenue: 203_800 * T, packs: 303 * Q, kaspi: 203_800 * T, cash: 0, later: 0, tax: 2_038 * T });
-    // 16 лепёшек по 485,19 и 7 патыров по 401,67 — 10 574,65 ₸
-    expect(r.stock).toMatchObject({ packs: 23 * Q, products: 1_057_465, productsSale: 15_400 * T, materials: (299_500 - 120_924) * T });
+    // зарплата 20 400 ₸ по выпуску: лепёшка 15 374,45, патыр 5 025,55; 16 лепёшек по 489,32 и 7 патыров по 390,84
+    expect(r.stock).toMatchObject({ packs: 23 * Q, products: 1_056_493, productsSale: 15_400 * T, materials: (299_500 - 120_924) * T });
     expect(r.products.map((p: any) => [p.name, p.packs, p.pack.margin, p.shares.margin])).toEqual([
-      ['Лепёшка тандырная', 236 * Q, 20_781, 2968],
-      ['Патыр', 90 * Q, 19_233, 3205],
+      ['Лепёшка тандырная', 236 * Q, 20_368, 2909],
+      ['Патыр', 90 * Q, 20_316, 3385],
     ]);
     expect(r.products[0]).toMatchObject({ norm: 237_600, deviationBp: -67, outOfTolerance: false, plan: { margin: 21_087 }, target: null });
   });
@@ -45,7 +46,7 @@ describe('отчёт цеха', () => {
     w.clock('2026-11-24T20:00:00.000Z');
     const b = await w.openShift();
     await w.post(`${b.url}/batches`, { productId: w.patyr, bases: Q });
-    await w.h.req('PUT', `${b.url}/outputs`, { outputs: [{ productId: w.patyr, packs: 40 * Q }] });
+    await w.bake(b.url, [[w.patyr, 40]]);
     await release(b.url, [[w.patyr, 10]], 'cash');
     await w.post(`${b.url}/close`, { version: 1 });
     const r = await report('from=2026-11-24&to=2026-11-25');
@@ -58,7 +59,7 @@ describe('отчёт цеха', () => {
     expect(r.stock.packs).toBe((16 + 37) * Q);
   });
 
-  it('замена и внутренний расход — по себестоимости последнего выпуска; «позже» — отдельно, оплаченное Kaspi — в налог', async () => {
+  it('замена и внутренний расход — по себестоимости последнего выпуска; «в долг» — отдельно, оплаченное Kaspi — в налог', async () => {
     w = await workshopWorld();
     const s = await shift();
     await w.post(`${s.url}/moves`, { kind: 'return', productId: w.bread, returnedQty: 10 * Q, replacedQty: 5 * Q, reason: 'unsold' });
@@ -66,11 +67,11 @@ describe('отчёт цеха', () => {
     const id = (await release(s.url, [[w.bread, 3]], 'later')).shift.moves.at(-1).id as number;
     await w.post(`${s.url}/close`, { version: 1 });
     let r = await report(`shift=${s.id}`);
-    const unit = (93_024 + 14_400 + 7_080) * T / 236;
+    const unit = (93_024 * T + 1_537_445 + 7_080 * T) / 236;
     expect(r.returns).toEqual({ returned: 10 * Q, replaced: 5 * Q, cost: Math.round(unit * 5) });
     expect(r.internal).toEqual({ packs: 2 * Q, cost: Math.round(unit * 2) + 220 * T });
     expect(r.sold).toMatchObject({ later: 2_100 * T, kaspi: 203_800 * T });
-    await w.post(`${s.url}/moves/${id}/paid`, { payment: 'kaspi' });
+    await w.post(`${w.ws}/${w.pid}/payments`, { kind: 'payment', date: '2026-11-24', amount: 2_100 * T, method: 'kaspi', moveId: id });
     r = await report(`shift=${s.id}`);
     expect(r.sold).toMatchObject({ later: 0, kaspi: 205_900 * T, tax: 2_059 * T });
   });

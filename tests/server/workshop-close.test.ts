@@ -19,8 +19,8 @@ async function baked() {
   w = await workshopWorld();
   const s = await w.openShift();
   for (const [productId, bases] of [[w.bread, 3600], [w.bread, 3600], [w.patyr, 2 * Q]]) await w.post(`${s.url}/batches`, { productId, bases });
-  const res = await w.h.req('PUT', `${s.url}/outputs`, { outputs: [{ productId: w.bread, packs: 236 * Q }, { productId: w.patyr, packs: 90 * Q }] });
-  if (res.statusCode !== 200) throw new Error(res.body);
+  await w.bake(s.url, [[w.bread, 236], [w.patyr, 90]]);
+  await w.h.req('PUT', `${s.url}/wage`, { wage: 20_400 * T });
   return s;
 }
 
@@ -90,34 +90,33 @@ describe('отпуск, возврат, внутренний расход', () =
 });
 
 describe('закрытие смены', () => {
-  it('доход по способам оплаты, счёт и категория из настроек, проект — цех; себестоимость зафиксирована', async () => {
+  it('закрытие дохода не создаёт; себестоимость зафиксирована, зарплата смены — по изделиям', async () => {
     const s = await baked();
-    await release(s.url, [[w.bread, 120], [w.patyr, 40]], 'kaspi', 'Машина 1');
-    await release(s.url, [[w.bread, 100], [w.patyr, 48]], 'kaspi', 'Машина 2');
+    await release(s.url, [[w.bread, 120], [w.patyr, 40]], 'later', 'Машина 1');
     await release(s.url, [[w.bread, 10]], 'cash');
+    const paid = await ops();
+    expect(paid).toEqual([{ type: 'income', amount: 7_000 * T, comment: 'Оплата реализатора, смена 24.11.2026, Лепёшечный', account: 'Касса Лепёшечный' }]);
     const res = await close(s.url);
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json().shift).toMatchObject({ closedByName: 'Тест', version: 2, totals: { materials: 120_924 * T, wage: 20_400 * T, overhead: 9_330 * T, tax: 2_192 * T, revenue: 213_800 * T, unpaid: 0 } });
-    expect(await ops()).toEqual([
-      { type: 'income', amount: 206_800 * T, comment: 'Смена 24.11.2026, Лепёшечный', account: 'Kaspi Лепёшечный' },
-      { type: 'income', amount: 7_000 * T, comment: 'Смена 24.11.2026, Лепёшечный', account: 'Касса Лепёшечный' },
-    ]);
+    expect(res.json().shift).toMatchObject({ closedByName: 'Тест', version: 2, totals: { materials: 120_924 * T, wage: 20_400 * T, overhead: 9_330 * T, tax: 2_192 * T, revenue: 115_000 * T, unpaid: 108_000 * T } });
+    expect(await ops()).toEqual(paid);
     const line = (await w.h.t.q('SELECT l.project_id p, c.name c FROM operation_lines l JOIN categories c ON c.id = l.category_id LIMIT 1'))[0]!;
     expect(line).toEqual({ p: w.pid, c: 'Продажа продукции' });
 
     // карточка и цены меняются — закрытая смена нет
     await w.h.req('PATCH', `${w.ws}/${w.pid}/products/${w.bread}`, { ...breadBody(w), version: 1, price: 900 * T, wage: 1, overhead: { kind: 'percent', value: 1000 } });
     await w.buy('2026-11-21T06:00:00.000Z', [[w.flour, 10 * Q, 90_000 * T]]);
-    expect((await w.row(s.url, w.bread)).cost).toEqual({ materials: 93_024 * T, wage: 14_400 * T, overhead: 7_080 * T, tax: 1_652 * T });
+    // 165 200 из 219 200 ₸ выпуска
+    const wage = Math.round((20_400 * T * 165_200) / 219_200);
+    expect((await w.row(s.url, w.bread)).cost).toEqual({ materials: 93_024 * T, wage, overhead: 7_080 * T, tax: 1_652 * T });
+    expect((await w.row(s.url, w.patyr)).cost.wage).toBe(20_400 * T - wage);
     expect((await w.row(s.url, w.bread)).price).toBe(700 * T);
   });
 
-  it('двойное и параллельное закрытие — доход один раз', async () => {
+  it('двойное и параллельное закрытие — один раз', async () => {
     const s = await baked();
-    await release(s.url, [[w.bread, 10]]);
     const all = await Promise.all([close(s.url), close(s.url), close(s.url)]);
     expect(all.map((r) => r.statusCode).sort()).toEqual([200, 422, 422]);
-    expect(await ops()).toHaveLength(1);
     expect((await close(s.url, 2)).json().error.code).toBe('SHIFT_CLOSED');
   });
 
@@ -126,7 +125,7 @@ describe('закрытие смены', () => {
     const s = await w.openShift();
     await w.post(`${s.url}/batches`, { productId: w.patyr, bases: Q });
     expect((await close(s.url)).json().error.message).toBe('Запишите выход: Патыр');
-    await w.h.req('PUT', `${s.url}/outputs`, { outputs: [{ productId: w.patyr, packs: 0 }] });
+    await w.bake(s.url, [[w.patyr, 0]]);
     expect((await close(s.url, 7)).statusCode).toBe(409);
     expect((await close(s.url)).statusCode).toBe(200);
     expect(await ops()).toEqual([]);
@@ -142,113 +141,19 @@ describe('закрытие смены', () => {
     expect(counted).toEqual([{ i: w.bread, e: 16 * Q, c: 15 * Q }]);
     expect(await w.row(s.url, w.bread)).toMatchObject({ left: 15 * Q, other: -1 * Q });
   });
-
-  it('«Оплатит позже»: в доход закрытия не входит, «Отметить оплату» проводит один раз', async () => {
-    const s = await baked();
-    await release(s.url, [[w.bread, 10]], 'kaspi');
-    const id = (await release(s.url, [[w.bread, 20]], 'later', 'Машина 3')).json().shift.moves[1].id as number;
-    expect((await close(s.url)).json().shift.totals).toMatchObject({ revenue: 21_000 * T, unpaid: 14_000 * T });
-    expect((await ops()).map((o) => o.amount)).toEqual([7_000 * T]);
-    const paid = () => w.h.req('POST', `${s.url}/moves/${id}/paid`, { payment: 'kaspi' });
-    const both = await Promise.all([paid(), paid()]);
-    expect(both.map((r) => r.statusCode).sort()).toEqual([200, 422]);
-    expect((await w.shift(s.url)).moves[1]).toMatchObject({ paid: true });
-    expect((await ops())[1]).toMatchObject({ amount: 14_000 * T, comment: 'Смена 24.11.2026, Лепёшечный, Машина 3' });
-    // доход удалили в журнале — оплату можно отметить снова
-    const op = (await w.shift(s.url)).postings.find((p: any) => p.moveId === id).operationId;
-    await w.h.req('DELETE', `${w.base}/operations/${op}`);
-    expect((await w.shift(s.url)).moves[1].paid).toBe(false);
-    expect((await paid()).statusCode).toBe(200);
-    expect(await ops()).toHaveLength(2);
-    // отпуск «Kaspi» отдельно не отмечается
-    const other = (await w.shift(s.url)).moves[0].id;
-    expect((await w.h.req('POST', `${s.url}/moves/${other}/paid`, { payment: 'kaspi' })).statusCode).toBe(422);
-  });
-
-  it('счёт не задан или в архиве — закрытие отклонено, ничего не записано', async () => {
-    const s = await baked();
-    await release(s.url, [[w.bread, 10]]);
-    const st = ((await w.get(w.ws)).workshops as any[]).find((x) => x.projectId === w.pid).settings;
-    await w.h.t.q('UPDATE workshop_settings SET kaspi_account_id = NULL WHERE project_id = ?', w.pid);
-    expect((await close(s.url, 1, [[w.bread, 100]])).json().error.message).toBe('Укажите счёт для Kaspi в настройках цеха «Лепёшечный»');
-    await w.h.t.q('UPDATE workshop_settings SET kaspi_account_id = ?, income_category_id = 999 WHERE project_id = ?', st.kaspiAccountId, w.pid);
-    expect((await close(s.url)).json().error.message).toBe('Укажите категорию дохода в настройках цеха «Лепёшечный»');
-    await w.h.t.q('UPDATE workshop_settings SET income_category_id = ? WHERE project_id = ?', st.incomeCategoryId, w.pid);
-    await w.h.t.q("UPDATE accounts SET archived_at = 'x' WHERE id = ?", st.kaspiAccountId);
-    expect((await close(s.url)).json().error.message).toBe('Счёт «Kaspi Лепёшечный» в архиве — верните его или выберите другой в настройках цеха');
-    expect(await ops()).toEqual([]);
-    expect(await left(w.bread)).toBe(226 * Q);
-    expect((await w.shift(s.url)).closedAt).toBeNull();
-  });
-});
-
-describe('удалённый доход нельзя вернуть дважды', () => {
-  const restore = (id: number) => w.h.req('POST', `${w.base}/operations/${id}/restore`, {});
-
-  it('смену открыли заново и закрыли — прежний доход не восстановить ни кнопкой, ни «Отменой» в истории', async () => {
-    const s = await baked();
-    await release(s.url, [[w.bread, 10]]);
-    const old = (await close(s.url)).json().shift.postings[0].operationId as number;
-    await w.post(`${s.url}/reopen`, { version: 2 });
-    expect((await restore(old)).json().error.code).toBe('WORKSHOP_REPLACED');
-    await close(s.url, 3);
-    expect((await restore(old)).statusCode).toBe(409);
-    const entry = (await w.h.t.q("SELECT MAX(id) id FROM audit_log WHERE entity = 'operation' AND entity_id = ? AND action = 'delete'", old))[0]!.id;
-    await w.h.req('POST', `${w.base}/audit/${entry}/undo`, {});
-    expect(await ops()).toHaveLength(1);
-  });
-
-  it('оплату «позже» отметили снова, отпуск изменили или удалили — прежняя операция не восстанавливается', async () => {
-    const s = await baked();
-    const id = (await release(s.url, [[w.bread, 20]], 'later')).json().shift.moves[0].id as number;
-    const pay = async () => ((await w.post(`${s.url}/moves/${id}/paid`, { payment: 'kaspi' })).shift.postings.at(-1).operationId as number);
-    const drop = (op: number) => w.h.req('DELETE', `${w.base}/operations/${op}`);
-    const first = await pay();
-    await drop(first);
-    const second = await pay();
-    expect((await restore(first)).statusCode).toBe(409);
-    expect(await ops()).toHaveLength(1);
-    await drop(second);
-    await w.h.req('PATCH', `${s.url}/moves/${id}`, { kind: 'release', payment: 'kaspi', lines: [{ itemId: w.bread, qty: 5 * Q }] });
-    expect((await restore(second)).statusCode).toBe(409);
-    await w.h.req('DELETE', `${s.url}/moves/${id}`);
-    expect((await restore(second)).statusCode).toBe(409);
-    expect(await ops()).toEqual([]);
-  });
-
-  it('удалили по ошибке — вернуть можно, смена снова видит доход', async () => {
-    const s = await baked();
-    await release(s.url, [[w.bread, 10]]);
-    const p = (await close(s.url)).json().shift.postings[0];
-    await w.h.req('DELETE', `${w.base}/operations/${p.operationId}`);
-    expect((await restore(p.operationId)).statusCode).toBe(200);
-    expect((await w.shift(s.url)).postings[0]).toMatchObject({ deleted: false });
-    expect(await ops()).toHaveLength(1);
-  });
 });
 
 describe('открыть заново', () => {
-  it('доход удалён, пересчёт отменён, смену можно поправить и закрыть снова с теми же суммами', async () => {
+  it('пересчёт отменён, оплаты на месте; смену можно поправить и закрыть снова', async () => {
     const s = await baked();
-    await release(s.url, [[w.bread, 10]]);
+    await release(s.url, [[w.bread, 10]], 'kaspi');
     await close(s.url, 1, [[w.bread, 225]]);
     const res = await w.h.req('POST', `${s.url}/reopen`, { version: 2 });
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json().shift).toMatchObject({ closedAt: null, version: 3, postings: [] });
-    expect(await ops()).toEqual([]);
+    expect(res.json().shift).toMatchObject({ closedAt: null, version: 3 });
+    expect((await ops()).map((o) => o.amount)).toEqual([7_000 * T]);
     expect(await left(w.bread)).toBe(226 * Q);
     expect((await w.row(s.url, w.bread)).cost.materials).toBe(93_024 * T);
-    expect((await close(s.url, 3)).statusCode).toBe(200);
-    expect((await ops()).map((o) => o.amount)).toEqual([7_000 * T]);
-  });
-
-  it('доход удалён вручную — видно в смене; открыть и закрыть снова не удваивает', async () => {
-    const s = await baked();
-    await release(s.url, [[w.bread, 10]]);
-    const p = (await close(s.url)).json().shift.postings[0];
-    await w.h.req('DELETE', `${w.base}/operations/${p.operationId}`);
-    expect((await w.shift(s.url)).postings[0]).toMatchObject({ deleted: true, amount: 7_000 * T });
-    expect((await w.h.req('POST', `${s.url}/reopen`, { version: 2 })).statusCode).toBe(200);
     expect((await close(s.url, 3)).statusCode).toBe(200);
     expect(await ops()).toHaveLength(1);
   });
@@ -261,16 +166,5 @@ describe('открыть заново', () => {
     w.clock('2026-11-24T16:00:00.000Z');
     await w.openShift();
     expect((await w.h.req('POST', `${s.url}/reopen`, { version: 2 })).json().error.message).toBe('Открыть заново можно только последнюю смену цеха');
-  });
-
-  it('оплаченный «позже» отпуск в открытой заново смене не правится, пока доход не удалён', async () => {
-    const s = await baked();
-    const id = (await release(s.url, [[w.bread, 20]], 'later')).json().shift.moves[0].id as number;
-    await w.post(`${s.url}/moves/${id}/paid`, { payment: 'cash' });
-    const del = await w.h.req('DELETE', `${s.url}/moves/${id}`);
-    expect(del.json().error.message).toBe('Оплата уже проведена в журнал — сначала удалите её там');
-    const op = (await w.shift(s.url)).postings[0].operationId;
-    await w.h.req('DELETE', `${w.base}/operations/${op}`);
-    expect((await w.h.req('DELETE', `${s.url}/moves/${id}`)).statusCode).toBe(200);
   });
 });

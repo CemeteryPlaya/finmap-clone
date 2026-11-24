@@ -31,6 +31,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   workshop_shift: 'Смена цеха',
   workshop_product: 'Изделие',
   workshop_order: 'Заявка',
+  workshop_payment: 'Оплата реализатора',
   workshop_settings: 'Настройки цеха',
 };
 
@@ -74,6 +75,7 @@ export const COMPANY_ENTITIES = [
   'workshop_shift',
   'workshop_product',
   'workshop_order',
+  'workshop_payment',
   'workshop_settings',
 ] as const;
 

@@ -13,6 +13,7 @@ import { companies, workshopOutputs, workshopShifts } from '../../db/schema';
 import { exportFileName } from '../../http/export-name';
 import { buildXlsx, type XlsxCell } from '../../http/xlsx';
 import { balanceNow, requireShift } from './core';
+import { loadLedger, moveUnit, type Ledger } from './ledger';
 import type { WorkshopProductsService } from './products';
 import { requireWorkshop, type Workshop } from './scope';
 import type { WorkshopShiftsService } from './shifts';
@@ -55,10 +56,10 @@ export function createWorkshopReports(d: { db: Db; products: WorkshopProductsSer
   const { db, products, shifts } = d;
   const now = d.now ?? (() => new Date());
 
-  async function picked(companyId: number, projectId: number, q: WorkshopReportQuery): Promise<ShiftDto[]> {
+  async function picked(companyId: number, projectId: number, q: WorkshopReportQuery, ledger: Ledger): Promise<ShiftDto[]> {
     if (q.shift !== undefined) {
       await requireShift(db, projectId, q.shift);
-      return [await shifts.get(companyId, projectId, q.shift)];
+      return [await shifts.get(companyId, projectId, q.shift, ledger)];
     }
     const ids = await db
       .select({ id: workshopShifts.id })
@@ -66,7 +67,7 @@ export function createWorkshopReports(d: { db: Db; products: WorkshopProductsSer
       .where(and(eq(workshopShifts.projectId, projectId), isNotNull(workshopShifts.closedAt), gte(workshopShifts.labelDate, q.from!), lte(workshopShifts.labelDate, q.to!)))
       .orderBy(asc(workshopShifts.labelDate), asc(workshopShifts.id));
     const out: ShiftDto[] = [];
-    for (const { id } of ids) out.push(await shifts.get(companyId, projectId, id));
+    for (const { id } of ids) out.push(await shifts.get(companyId, projectId, id, ledger));
     return out;
   }
 
@@ -118,7 +119,8 @@ export function createWorkshopReports(d: { db: Db; products: WorkshopProductsSer
 
   async function build(companyId: number, projectId: number, q: WorkshopReportQuery): Promise<WorkshopReport> {
     const workshop = await requireWorkshop(db, companyId, projectId);
-    const list = await picked(companyId, projectId, q);
+    const ledger = await loadLedger(db, projectId, d.timezone);
+    const list = await picked(companyId, projectId, q, ledger);
     const all = await products.list(companyId, projectId);
     const layers = await layersOf(db, workshop, await openShift(companyId, projectId), all.map((p) => p.itemId));
     /** Цена пачки в отходах: последний выпуск изделия. */
@@ -134,12 +136,13 @@ export function createWorkshopReports(d: { db: Db; products: WorkshopProductsSer
       const packs = sum((r) => r.output ?? 0);
       const [released, replaced, internal] = [sum((r) => r.released), sum((r) => r.replaced), sum((r) => r.internal)];
       const bases = sum((r) => r.bases);
-      if (packs === 0 && released === 0 && replaced === 0 && internal === 0 && bases === 0) continue;
+      if (packs === 0 && released === 0 && replaced === 0 && internal === 0 && own.every((r) => r.batches === 0)) continue;
       const norm = sum((r) => r.norm);
       // цена периода — средневзвешенная по выпуску
       const price = packs > 0 ? roundDiv(BigInt(own.reduce((s, r) => s + saleOf(r.price, r.output ?? 0), 0)) * BigInt(QTY_SCALE), BigInt(packs)) : p.price;
       const pack = packCost(cost, packs, price);
-      const deviation = bases > 0 ? deviationBp(packs, norm) : null;
+      // смена без мешков нормы не имеет — отклонение периода было бы ложным
+      const deviation = own.every((r) => r.norm > 0 || !r.output) ? deviationBp(packs, norm) : null;
       out.push({
         productId: p.itemId,
         name: p.name,
@@ -161,10 +164,10 @@ export function createWorkshopReports(d: { db: Db; products: WorkshopProductsSer
         internal,
       });
     }
-    const baked = out.reduce((c, p) => add(c, p.cost), ZERO);
-    const moves = list.flatMap((s) => s.moves.map((m) => ({ ...m, paidBy: s.postings.find((x) => x.moveId === m.id && !x.deleted)?.payment ?? null })));
-    const paidAs = (kind: 'kaspi' | 'cash') => moves.filter((m) => m.kind === 'release' && (m.payment === kind || (m.payment === 'later' && m.paidBy === kind))).reduce((s, m) => s + m.total, 0);
-    const [kaspi, cash, revenue] = [paidAs('kaspi'), paidAs('cash'), out.reduce((s, p) => s + p.revenue, 0)];
+    const baked = { ...out.reduce((c, p) => add(c, p.cost), ZERO), wage: list.reduce((s, x) => s + x.totals.wage, 0) };
+    const moves = list.flatMap((s) => s.moves.filter((m) => m.kind === 'release'));
+    const covered = (key: 'kaspi' | 'cash') => moves.reduce((s, m) => s + (ledger.allocation.byDelivery.get(moveUnit(m.id))?.[key] ?? 0), 0);
+    const [kaspi, cash, revenue] = [covered('kaspi'), covered('cash'), out.reduce((s, p) => s + p.revenue, 0)];
     const materialsUsed = await rows<{ cost: number }>(
       db,
       sql`SELECT COALESCE(SUM(a.cost), 0) AS cost FROM stock_allocations a JOIN stock_doc_lines l ON l.id = a.line_id
@@ -174,7 +177,7 @@ export function createWorkshopReports(d: { db: Db; products: WorkshopProductsSer
     return {
       shifts: list.map(({ id, labelDate, closedAt }) => ({ id, labelDate, closedAt })),
       baked: { ...baked, total: totalCost(baked), packs: out.reduce((s, p) => s + p.packs, 0) },
-      sold: { revenue, packs: out.reduce((s, p) => s + p.released, 0), kaspi, cash, later: revenue - kaspi - cash, tax: roundDiv(BigInt(kaspi) * BigInt(workshop.settings.taxBp), 10_000n) },
+      sold: { revenue, packs: out.reduce((s, p) => s + p.released, 0), kaspi, cash, later: moves.reduce((s, m) => s + m.rest, 0), tax: roundDiv(BigInt(kaspi) * BigInt(workshop.settings.taxBp), 10_000n) },
       returns: {
         returned: list.reduce((s, x) => s + x.rows.reduce((t, r) => t + r.returned, 0), 0),
         replaced: out.reduce((s, p) => s + p.replaced, 0),
@@ -233,7 +236,7 @@ export function createWorkshopReports(d: { db: Db; products: WorkshopProductsSer
         ['Продано на', report.sold.revenue],
         ['Kaspi', report.sold.kaspi],
         ['Наличные', report.sold.cash],
-        ['Оплатят позже', report.sold.later],
+        ['Не оплачено', report.sold.later],
         ['Налог с Kaspi', report.sold.tax],
         ['Замена по возврату', report.returns.cost],
         ['Внутренний расход', report.internal.cost],

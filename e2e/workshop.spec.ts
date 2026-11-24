@@ -95,38 +95,59 @@ test('производство: цех → закуп → изделие → з�
   await expect(product).toBeHidden();
   await expect(page.getByRole('list', { name: 'Изделия' })).toContainText('Лепёшка');
 
-  // смена: замес 3,6 мешка → выход → отпуск → возврат
+  // смена: замес — шаблон встал сам, мешки подставили муку, её поправили и добавили соль
   await nav.getByRole('link', { name: 'Смена' }).click();
   await page.getByRole('button', { name: 'Открыть смену' }).click();
   await page.getByRole('button', { name: '+ Замес' }).click();
   const batch = page.getByRole('dialog', { name: 'Новый замес' });
-  await batch.getByLabel('Сколько: мешок').fill('3,6');
-  await expect(batch).toContainText('180 кг');
+  await expect(batch.getByLabel('Материал 1', { exact: true })).toHaveValue(/\d+/);
+  await batch.getByLabel('Сколько: мешок (необязательно)').fill('3,6');
+  await expect(batch.getByLabel('Сколько, кг')).toHaveValue('180');
+  await batch.getByRole('button', { name: '+ Материал' }).click();
+  await batch.getByLabel('Материал 2', { exact: true }).selectOption({ label: 'Соль' });
+  await batch.getByLabel('Сколько, кг').nth(1).fill('2,9');
+  await expect(batch).toContainText('39 600');
   await batch.getByRole('button', { name: 'Записать замес' }).click();
   await expect(batch).toBeHidden();
   const batches = page.getByRole('region', { name: 'Замесы' });
   await expect(batches).toContainText('3,6 × мешок');
   await expect(batches).toContainText('39 600');
+  await expect(page.getByRole('list', { name: 'Общий расход за смену' })).toContainText('180 кг');
+  await expect(page.getByRole('list', { name: 'Общий расход за смену' })).toContainText('2,9 кг');
 
+  // выход: замес выбран, виден его расход
   await page.getByRole('button', { name: '+ Выход' }).click();
   const output = page.getByRole('dialog', { name: 'Выход' });
-  await output.getByLabel('Лепёшка, пачка 10 шт').fill('100');
+  await expect(output).toContainText('Расход этого замеса');
+  const packs = output.getByLabel('Вышло пачек, пачка 10 шт');
+  await packs.fill('100');
   await expect(output).toContainText('больше допуска');
-  await output.getByLabel('Лепёшка, пачка 10 шт').fill('118');
+  await packs.fill('118');
   await expect(output).toContainText('−0,7 %');
   await output.getByRole('button', { name: 'Записать выход' }).click();
   await expect(output).toBeHidden();
+  const made = page.getByRole('region', { name: 'Выход' });
+  await expect(made).toContainText('118 пачек');
+  await made.getByRole('button', { name: 'Указать зарплату' }).click();
+  const wage = page.getByRole('dialog', { name: 'Зарплата за смену' });
+  await expect(wage).toContainText('7 200');
+  await wage.getByLabel('Сумма, ₸').fill('8000');
+  await wage.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(made).toContainText('8 000');
 
+  // отпуск: строка «изделие и пачки», в долг
   await page.getByRole('button', { name: '+ Отпуск' }).click();
   const release = page.getByRole('dialog', { name: 'Новый отпуск' });
   await release.getByLabel('Кто забрал').fill('Машина 1');
-  await release.getByLabel('Лепёшка, остаток 118').fill('119');
+  await expect(release).toContainText('Остаток 118: было 0, вышло 118');
+  await release.getByLabel('Пачек').fill('119');
   await release.getByRole('button', { name: 'Отпустить' }).click();
   await expect(release.getByText('Остаток 118', { exact: true })).toBeVisible();
-  await release.getByLabel('Лепёшка, остаток 118').fill('100');
+  await release.getByLabel('Пачек').fill('100');
   await expect(release).toContainText('70 000');
   await release.getByRole('button', { name: 'Отпустить' }).click();
   await expect(release).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Отпуск и возврат' })).toContainText('в долг');
 
   await page.getByRole('button', { name: 'Возврат', exact: true }).click();
   const back = page.getByRole('dialog', { name: 'Возврат' });
@@ -141,7 +162,7 @@ test('производство: цех → закуп → изделие → з�
   await expect(row).toContainText('3 из 7');
   await expect(row).toContainText('15');
 
-  // закрытие: пересчёт полки, доход в журнал
+  // закрытие: пересчёт полки, журнал не тронут
   await page.getByRole('button', { name: 'Закрыть смену' }).click();
   const close = page.getByRole('dialog', { name: 'Закрыть смену?' });
   await expect(close).toContainText('70 000');
@@ -152,9 +173,43 @@ test('производство: цех → закуп → изделие → з�
   await expect(page.getByRole('button', { name: '+ Замес' })).toHaveCount(0);
   await expect(row).toContainText('14');
 
+  // расчёты: долг, оплата точки за смену, общая оплата, долг закрыт
+  await nav.getByRole('link', { name: 'Расчёты' }).click();
+  const debt = page.getByRole('region', { name: 'Долг сейчас' });
+  await expect(debt).toContainText('70 000');
+  const unpaid = page.getByRole('list', { name: 'Смены без оплаты' });
+  await unpaid.getByRole('button', { name: 'Точки: 1' }).click();
+  await unpaid.getByRole('button', { name: /^Оплата: Машина 1/ }).click();
+  const pay = page.getByRole('dialog', { name: 'Новая оплата' });
+  await expect(pay.getByLabel('Кто заплатил')).toHaveValue('Машина 1');
+  await pay.getByLabel('Сумма, ₸').fill('30000');
+  await pay.getByRole('button', { name: 'Записать' }).click();
+  await expect(pay).toBeHidden();
+  await expect(debt).toContainText('40 000');
+  await expect(unpaid).toContainText('оплачено');
+  await debt.getByRole('button', { name: '+ Оплата' }).click();
+  await pay.getByLabel('Сумма, ₸').fill('50000');
+  await expect(pay).toContainText('10 000');
+  await pay.getByLabel('Сумма, ₸').fill('40000');
+  await pay.getByRole('button', { name: 'Записать' }).click();
+  await expect(pay).toBeHidden();
+  await expect(debt).toContainText('Все смены оплачены');
+  const points = page.getByRole('table', { name: 'По точкам' }).getByRole('row').filter({ hasText: 'Машина 1' });
+  await expect(points).toContainText('30 000');
+  await expect(page.getByRole('table', { name: 'Долг по времени' })).toContainText('70 000');
+  await page.getByRole('button', { name: 'По месяцам' }).click();
+  await expect(page.getByRole('table', { name: 'Долг по времени' })).toContainText('Месяц');
+  // правка оплаты: сумма меньше — долг вернулся
+  await page.getByRole('list', { name: 'Оплаты' }).getByRole('button', { name: /Общая оплата/ }).click();
+  const edit = page.getByRole('dialog', { name: 'Оплата' });
+  await edit.getByLabel('Сумма, ₸').fill('35000');
+  await edit.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(edit).toBeHidden();
+  await expect(debt).toContainText('5 000');
+
   await page.goto(`/c/${cid}/log`);
-  await expect(page.getByRole('main')).toContainText(/Смена \d\d\.\d\d\.\d{4}, Лепёшечный/);
-  await expect(page.getByRole('main')).toContainText('70 000');
+  await expect(page.getByRole('main')).toContainText('Оплата: Машина 1');
+  await expect(page.getByRole('main')).toContainText('35 000');
 
   // отчёт: три цифры
   await page.goto(`/c/${cid}/workshop/reports`);
@@ -221,7 +276,7 @@ test('производство: цех → закуп → изделие → з�
   await expect(page.getByRole('region', { name: 'Сколько печь' })).toContainText('Не хватит материалов: Мука');
 });
 
-test('производство на телефоне: вкладка внизу, замес, выход и отпуск — крупные поля; «Оплатит позже» → оплата', async ({ browser }) => {
+test('производство на телефоне: вкладка внизу, замес, выход и отпуск — крупные поля; в долг → оплата', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   await login(page);
@@ -237,27 +292,28 @@ test('производство на телефоне: вкладка внизу,
   await page.getByRole('button', { name: 'Открыть смену' }).click();
   await page.getByRole('button', { name: '+ Замес' }).click();
   const batch = page.getByRole('dialog', { name: 'Новый замес' });
-  // 12 мешков — муки не хватит: замес записан, предупреждение на экране
-  await batch.getByLabel('Сколько: мешок').fill('12');
+  // 120 кг — муки не хватит: замес записан, предупреждение на экране
+  await batch.getByLabel('Сколько, кг').fill('120');
   await batch.getByRole('button', { name: 'Записать замес' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Не хватает: Мука 20 кг' })).toBeVisible();
   await page.getByRole('button', { name: '+ Выход' }).click();
   const output = page.getByRole('dialog', { name: 'Выход' });
-  const field = output.getByLabel('Эклер, пачка 6 шт');
+  const field = output.getByLabel('Вышло пачек, пачка 6 шт');
   expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(56);
   await field.fill('240');
   await output.getByRole('button', { name: 'Записать выход' }).click();
   await expect(output).toBeHidden();
   await page.getByRole('button', { name: '+ Отпуск' }).click();
   const release = page.getByRole('dialog', { name: 'Новый отпуск' });
-  await release.getByLabel('Эклер, остаток 240').fill('10');
-  await release.getByText('Оплатит позже').click();
+  await release.getByLabel('Пачек').fill('10');
   await release.getByRole('button', { name: 'Отпустить' }).click();
   await expect(release).toBeHidden();
   const moves = page.getByRole('region', { name: 'Отпуск и возврат' });
   await expect(moves).toContainText('Не оплачено');
   await moves.getByRole('button', { name: 'Оплачено: Kaspi' }).click();
   await expect(moves).not.toContainText('Не оплачено');
+  await page.getByRole('navigation', { name: 'Разделы производства' }).getByRole('link', { name: 'Расчёты' }).click();
+  await expect(page.getByRole('region', { name: 'Долг сейчас' })).toContainText('Все смены оплачены');
   // страница не шире экрана
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await ctx.close();

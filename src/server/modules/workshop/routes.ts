@@ -6,28 +6,32 @@ import {
   workshopMoveSchema,
   workshopOrderQuerySchema,
   workshopOrderSchema,
-  workshopOutputsSchema,
-  workshopPaidSchema,
+  workshopOutputSchema,
+  workshopPaymentSchema,
   workshopProductCreateSchema,
   workshopProductUpdateSchema,
   workshopReportQuerySchema,
   workshopSalesQuerySchema,
   workshopSalesRowsQuerySchema,
   workshopSettingsSchema,
+  workshopSettlementQuerySchema,
   workshopShiftCreateSchema,
   workshopShiftsQuerySchema,
   workshopShiftUpdateSchema,
   workshopVersionSchema,
+  workshopWageSchema,
 } from '../../../shared/schemas/workshop';
 import type { Db } from '../../db/client';
 import { inlineDownloads, sendFile, type Downloads } from '../../http/download';
 import { parseId } from '../../http/params';
 import type { WorkshopCloseService } from './close';
 import type { WorkshopOrdersService } from './orders';
+import type { WorkshopPaymentsService } from './payments';
 import type { WorkshopProductsService } from './products';
 import type { WorkshopReportsService } from './reports';
 import type { WorkshopSalesService } from './sales';
 import { listWorkshops } from './scope';
+import type { WorkshopSettlementsService } from './settlements';
 import type { WorkshopShiftsService } from './shifts';
 
 type C = { Params: { cid: string } };
@@ -36,14 +40,16 @@ type W = { Params: { cid: string; wid: string } };
 type P = { Params: { cid: string; wid: string; pid: string } };
 type S = { Params: { cid: string; wid: string; sid: string } };
 type B = { Params: { cid: string; wid: string; sid: string; bid: string } };
+type E = { Params: { cid: string; wid: string; sid: string; eid: string } };
+type Y = { Params: { cid: string; wid: string; yid: string } };
 type O = { Params: { cid: string; wid: string; oid: string } };
 type M = { Params: { cid: string; wid: string; sid: string; mid: string } };
 
 const BASE = '/api/v1/companies/:cid/workshops';
 
 /** «Производство» (спецификация 2026-11-24-workshop). Доступ к компании решает политика маршрутов. */
-export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; products: WorkshopProductsService; shifts: WorkshopShiftsService; closing: WorkshopCloseService; reports: WorkshopReportsService; sales: WorkshopSalesService; orders: WorkshopOrdersService; downloads?: Downloads }): void {
-  const { db, products, shifts, closing, reports, sales, orders } = deps;
+export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; products: WorkshopProductsService; shifts: WorkshopShiftsService; closing: WorkshopCloseService; payments: WorkshopPaymentsService; settlements: WorkshopSettlementsService; reports: WorkshopReportsService; sales: WorkshopSalesService; orders: WorkshopOrdersService; downloads?: Downloads }): void {
+  const { db, products, shifts, closing, payments, settlements, reports, sales, orders } = deps;
   const at = (p: { cid: string; wid: string; sid: string }) => [parseId(p.cid), parseId(p.wid), parseId(p.sid)] as const;
 
   app.get<C>(BASE, async (req) => ({ workshops: await listWorkshops(db, parseId(req.params.cid)) }));
@@ -86,9 +92,14 @@ export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; pro
     shifts.editBatch(...at(req.params), parseId(req.params.bid), workshopBatchSchema.parse(req.body), req.user!.id),
   );
   app.delete<B>(`${BASE}/:wid/shifts/:sid/batches/:bid`, async (req) => ({ shift: await shifts.removeBatch(...at(req.params), parseId(req.params.bid), req.user!.id) }));
-  app.put<S>(`${BASE}/:wid/shifts/:sid/outputs`, async (req) => ({
-    shift: await shifts.setOutputs(...at(req.params), workshopOutputsSchema.parse(req.body).outputs, req.user!.id),
+  app.post<S>(`${BASE}/:wid/shifts/:sid/outputs`, async (req, reply) =>
+    reply.status(201).send({ shift: await shifts.addOutput(...at(req.params), workshopOutputSchema.parse(req.body), req.user!.id) }),
+  );
+  app.patch<E>(`${BASE}/:wid/shifts/:sid/outputs/:eid`, async (req) => ({
+    shift: await shifts.editOutput(...at(req.params), parseId(req.params.eid), workshopOutputSchema.parse(req.body), req.user!.id),
   }));
+  app.delete<E>(`${BASE}/:wid/shifts/:sid/outputs/:eid`, async (req) => ({ shift: await shifts.removeOutput(...at(req.params), parseId(req.params.eid), req.user!.id) }));
+  app.put<S>(`${BASE}/:wid/shifts/:sid/wage`, async (req) => ({ shift: await shifts.setWage(...at(req.params), workshopWageSchema.parse(req.body).wage, req.user!.id) }));
 
   // ---- отпуск, возврат, внутренний расход
   app.post<S>(`${BASE}/:wid/shifts/:sid/moves`, async (req, reply) =>
@@ -98,10 +109,6 @@ export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; pro
     shift: await closing.editMove(...at(req.params), parseId(req.params.mid), workshopMoveSchema.parse(req.body), req.user!.id),
   }));
   app.delete<M>(`${BASE}/:wid/shifts/:sid/moves/:mid`, async (req) => ({ shift: await closing.removeMove(...at(req.params), parseId(req.params.mid), req.user!.id) }));
-  app.post<M>(`${BASE}/:wid/shifts/:sid/moves/:mid/paid`, async (req) => ({
-    shift: await closing.markPaid(...at(req.params), parseId(req.params.mid), workshopPaidSchema.parse(req.body).payment, req.user!.id),
-  }));
-
   app.post<S>(`${BASE}/:wid/shifts/:sid/close`, async (req) => ({ shift: await closing.close(...at(req.params), workshopCloseSchema.parse(req.body), req.user!.id) }));
   app.post<S>(`${BASE}/:wid/shifts/:sid/reopen`, async (req) => ({ shift: await closing.reopen(...at(req.params), workshopVersionSchema.parse(req.body), req.user!.id) }));
 
@@ -119,6 +126,25 @@ export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; pro
   app.get<C>(`${salesUrl}.xlsx`, async (req, reply) =>
     sendFile(reply, await sales.exportXlsx(parseId(req.params.cid), workshopSalesQuerySchema.parse(req.query)), deps.downloads ?? inlineDownloads),
   );
+
+  // ---- расчёты с реализатором (спецификация 2026-11-24-workshop-settlements)
+  app.get<W>(`${BASE}/:wid/settlements`, async (req) => settlements.report(parseId(req.params.cid), parseId(req.params.wid), workshopSettlementQuerySchema.parse(req.query)));
+  app.get<W>(`${BASE}/:wid/settlements.xlsx`, async (req, reply) =>
+    sendFile(reply, await settlements.exportXlsx(parseId(req.params.cid), parseId(req.params.wid), workshopSettlementQuerySchema.parse(req.query)), deps.downloads ?? inlineDownloads),
+  );
+  app.post<W>(`${BASE}/:wid/payments`, async (req, reply) => {
+    await payments.add(parseId(req.params.cid), parseId(req.params.wid), workshopPaymentSchema.parse(req.body), req.user!.id);
+    return reply.status(201).send({ ok: true });
+  });
+  app.patch<Y>(`${BASE}/:wid/payments/:yid`, async (req) => {
+    const { version } = workshopVersionSchema.parse(req.body);
+    await payments.edit(parseId(req.params.cid), parseId(req.params.wid), parseId(req.params.yid), workshopPaymentSchema.parse(req.body), version, req.user!.id);
+    return { ok: true };
+  });
+  app.delete<Y>(`${BASE}/:wid/payments/:yid`, async (req) => {
+    await payments.remove(parseId(req.params.cid), parseId(req.params.wid), parseId(req.params.yid), req.user!.id);
+    return { ok: true };
+  });
 
   // ---- заявки
   app.get<W>(`${BASE}/:wid/orders`, async (req) => {

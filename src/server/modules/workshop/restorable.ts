@@ -1,19 +1,19 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Executor } from '../../db/client';
 import { first } from '../../db/raw';
-import { workshopPostings } from '../../db/schema';
+import { workshopPayments } from '../../db/schema';
 import { AppError } from '../../errors';
 
 /**
- * Восстановление удалённого дохода смены («Отмена» в истории, журнал): если смену открыли заново, оплату провели снова или
- * отпуск изменили, прежнюю операцию вернуть нельзя — доход оказался бы в журнале дважды. Вызывается внутри транзакции записи.
+ * Восстановление удалённого дохода оплаты («Отмена» в истории, журнал): оплату удалили в «Расчётах» или её заменила правка
+ * отпуска — прежнюю операцию вернуть нельзя, деньги оказались бы в журнале дважды. Вызывается внутри транзакции записи.
  */
 export async function assertWorkshopRestorable(ex: Executor, operationId: number): Promise<void> {
   const row = await first(
     ex
-      .select({ id: workshopPostings.operationId })
-      .from(workshopPostings)
-      .where(and(eq(workshopPostings.operationId, operationId), eq(workshopPostings.superseded, true))),
+      .select({ id: workshopPayments.id })
+      .from(workshopPayments)
+      .where(and(eq(workshopPayments.operationId, operationId), isNotNull(workshopPayments.removedAt))),
   );
-  if (row) throw new AppError(409, 'WORKSHOP_REPLACED', 'Доход этой смены больше не действует — закройте смену или отметьте оплату в «Производстве»');
+  if (row) throw new AppError(409, 'WORKSHOP_REPLACED', 'Эта оплата удалена или заменена — внесите её в «Производстве», вкладка «Расчёты»');
 }

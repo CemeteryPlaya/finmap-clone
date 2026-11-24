@@ -74,10 +74,10 @@ function Form({ company, workshop, close }: { company: Company; workshop: Worksh
 
   return (
     <form noValidate onSubmit={(e) => void onSubmit(e)} className="grid gap-4">
-      {select('kaspiAccountId', 'Счёт Kaspi', usable, 'Не выбран', 'Сюда придёт доход отпусков «Kaspi» при закрытии смены')}
+      {select('kaspiAccountId', 'Счёт Kaspi', usable, 'Не выбран', 'Сюда придут оплаты Kaspi из «Расчётов»')}
       {select('cashAccountId', 'Счёт наличных', usable, 'Не выбран')}
       {select('incomeCategoryId', 'Категория дохода', income, 'Не выбрана')}
-      {select('buyerId', 'Реализатор', buyers, 'Не указан')}
+      {select('buyerId', 'Реализатор', buyers, 'Не указан', 'Главный: платит за всех. Его долг — во вкладке «Расчёты»')}
       <Field label="Налог с оборота Kaspi, %" error={errors.taxBp} hint="Управленческая оценка: наличные не входят">
         {(c) => <NumberInput {...c} value={tax} onChange={setTax} className={inputClass} />}
       </Field>

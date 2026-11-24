@@ -38,7 +38,7 @@ describe('клуб не замечает цеха', () => {
     const sid = (await w.post(`${ws}/${pid}/shifts`, {})).shift.id as number;
     const url = `${ws}/${pid}/shifts/${sid}`;
     await w.post(`${url}/batches`, { productId: bread, bases: 1000 });
-    expect((await w.h.req('PUT', `${url}/outputs`, { outputs: [{ productId: bread, packs: 10_000 }] })).statusCode).toBe(200);
+    expect((await w.h.req('POST', `${url}/outputs`, { productId: bread, packs: 10_000 })).statusCode).toBe(201);
     await w.post(`${url}/moves`, { kind: 'release', payment: 'kaspi', lines: [{ itemId: bread, qty: 5_000 }] });
     await w.post(`${url}/close`, { version: 1 });
 

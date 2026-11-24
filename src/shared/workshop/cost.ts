@@ -38,20 +38,39 @@ export function recipeQty(line: RecipeLine, bases: number): number {
   return line.whole ? Math.ceil((line.qty * bases) / QTY_SCALE / QTY_SCALE) * QTY_SCALE : mulDiv(line.qty, bases, QTY_SCALE);
 }
 
-/** Материалы замеса и какие из них без цены. */
+/** Стоимость материалов по строкам и какие из них без цены. */
+export function materialsCost(lines: readonly { itemId: number; qty: number }[], prices: ReadonlyMap<number, PriceOf>): { costs: number[]; total: number; missing: number[] } {
+  const costs = lines.map((l) => materialCost(l.qty, prices.get(l.itemId) ?? null));
+  return { costs, total: costs.reduce((s, c) => s + c, 0), missing: lines.filter((l) => !prices.has(l.itemId)).map((l) => l.itemId) };
+}
+
+/** Материалы рецептуры на мешки и какие из них без цены. */
 export function batchMaterials(recipe: readonly RecipeLine[], bases: number, prices: ReadonlyMap<number, PriceOf>): { total: number; missing: number[] } {
-  let total = 0;
-  const missing: number[] = [];
-  for (const l of recipe) {
-    const price = prices.get(l.itemId) ?? null;
-    if (price === null) missing.push(l.itemId);
-    total += materialCost(recipeQty(l, bases), price);
-  }
+  const { total, missing } = materialsCost(recipe.map((l) => ({ itemId: l.itemId, qty: recipeQty(l, bases) })), prices);
   return { total, missing };
 }
 
 export const wageOf = (wagePerBase: number, bases: number) => mulDiv(wagePerBase, bases, QTY_SCALE);
 export const saleOf = (price: number, packs: number) => mulDiv(price, packs, QTY_SCALE);
+
+/**
+ * Зарплата смены — по изделиям: пропорционально выпуску по цене продажи, без цен — по пачкам. Сумма частей — ровно вся
+ * зарплата (остаток округления — последнему); выпуска нет — делить не на что.
+ */
+export function splitWage(wage: number, outputs: readonly { productId: number; packs: number; price: number }[]): Map<number, number> {
+  const made = outputs.filter((o) => o.packs > 0);
+  const priced = made.some((o) => o.price > 0);
+  const weight = (o: (typeof made)[number]) => BigInt(o.packs) * (priced ? BigInt(o.price) : 1n);
+  const out = new Map<number, number>();
+  let [rest, left] = [wage, made.reduce((s, o) => s + weight(o), 0n)];
+  for (const o of made) {
+    const part = left > 0n ? roundDiv(BigInt(rest) * weight(o), left) : 0;
+    out.set(o.productId, part);
+    rest -= part;
+    left -= weight(o);
+  }
+  return out;
+}
 
 export interface Overhead {
   kind: 'percent' | 'amount';

@@ -1,6 +1,7 @@
-import type { WorkshopPayment } from '../schemas/workshop';
+import type { WorkshopMethod, WorkshopPayment } from '../schemas/workshop';
 import type { StockUnit } from '../stock-qty';
 import type { CostTotals, Overhead, PackCost, RecipeLine, Shares } from './cost';
+import type { DebtDay } from './settle';
 
 /** Ответы «Производства» (спецификация 2026-11-24-workshop): общие для сервера и экранов. Деньги — тиыны, количество — тысячные. */
 
@@ -85,14 +86,35 @@ export interface ShortageDto {
   qty: number;
 }
 
+export interface BatchLineDto {
+  itemId: number;
+  name: string;
+  unit: StockUnit;
+  qty: number;
+  /** По цене последнего закупа на момент замеса. */
+  cost: number;
+}
+
 export interface BatchDto {
   id: number;
   productId: number;
+  /** 0 — мешки не указаны. */
   bases: number;
   at: string;
   materials: number;
-  wage: number;
   missingPrice: boolean;
+  lines: BatchLineDto[];
+  /** Вышло из этого замеса; записей выхода нет — null. */
+  packs: number | null;
+}
+
+/** Запись выхода; batchId null — из всех замесов изделия. */
+export interface OutputEntryDto {
+  id: number;
+  productId: number;
+  batchId: number | null;
+  packs: number;
+  at: string;
 }
 
 export interface MoveDto {
@@ -101,8 +123,8 @@ export interface MoveDto {
   at: string;
   who: string | null;
   payment: WorkshopPayment | null;
-  /** «Оплатит позже» оплачен: доход проведён и не удалён. */
-  paid: boolean;
+  /** Отпуск: сколько ещё не оплачено (распределение «Расчётов»). */
+  rest: number;
   productId: number | null;
   returnedQty: number | null;
   reason: string | null;
@@ -119,7 +141,10 @@ export interface ShiftRowDto {
   price: number;
   ordered: number;
   opening: number;
+  /** Замесов за смену. */
+  batches: number;
   bases: number;
+  /** 0 — нормы нет: мешки указаны не у всех замесов. */
   norm: number;
   toleranceBp: number;
   /** null — выход не записан. */
@@ -138,15 +163,6 @@ export interface ShiftRowDto {
   cost: CostTotals;
 }
 
-export interface PostingDto {
-  operationId: number;
-  moveId: number | null;
-  payment: 'kaspi' | 'cash';
-  amount: number;
-  /** Операция удалена в журнале. */
-  deleted: boolean;
-}
-
 export interface ShiftListItem {
   id: number;
   labelDate: string;
@@ -161,8 +177,14 @@ export interface ShiftDto extends ShiftListItem {
   version: number;
   rows: ShiftRowDto[];
   batches: BatchDto[];
+  outputs: OutputEntryDto[];
+  /** Общий расход материалов замесов. */
+  materials: BatchLineDto[];
+  /** Зарплата, введённая за смену; не указана — null. */
+  wage: number | null;
+  /** Подсказка: мешки замесов по ставкам карточек. */
+  wageByRates: number;
   moves: MoveDto[];
-  postings: PostingDto[];
   totals: CostTotals & { revenue: number; unpaid: number };
   /** Последняя смена цеха: её можно открыть заново. */
   last: boolean;
@@ -194,6 +216,7 @@ export interface ReportProduct {
 export interface WorkshopReport {
   shifts: { id: number; labelDate: string; closedAt: string | null }[];
   baked: CostTotals & { total: number; packs: number };
+  /** kaspi, cash, later — чем закрыты отпуски этих смен и сколько не оплачено (распределение «Расчётов»). */
   sold: { revenue: number; packs: number; kaspi: number; cash: number; later: number; /** Налог с продаж Kaspi (§5). */ tax: number };
   returns: { returned: number; replaced: number; cost: number };
   internal: { packs: number; cost: number };
@@ -285,4 +308,62 @@ export interface OrderPlan {
   products: { productId: number; name: string; baseLabel: string; ordered: number; /** Остаток на полке сейчас. */ left: number; /** Мешков по норме на недостающее; нормы нет — null. */ bases: number | null }[];
   /** Чего не хватит на эти мешки. */
   shortage: { itemId: number; name: string; unit: StockUnit; need: number; have: number }[];
+}
+
+/** Смена (или поправка «долг на начало» — shiftId null), не закрытая по оплате. */
+export interface UnpaidShift {
+  shiftId: number | null;
+  date: string;
+  closed: boolean;
+  delivered: number;
+  paid: number;
+  rest: number;
+  /** Долг нарастающим — от старых к новым. */
+  running: number;
+  points: { who: string | null; delivered: number; paid: number; rest: number }[];
+}
+
+export interface PointRow {
+  who: string | null;
+  /** За период. */
+  delivered: number;
+  /** Точка заплатила сама, за период. */
+  paidSelf: number;
+  /** Не оплачено из поставленного за период. */
+  rest: number;
+  /** Не оплачено всего. */
+  restTotal: number;
+}
+
+export interface SettlementRow {
+  id: number;
+  kind: 'payment' | 'adjust';
+  date: string;
+  /** Поправка — со знаком: плюс — долг больше. */
+  amount: number;
+  method: WorkshopMethod | null;
+  who: string | null;
+  moveId: number | null;
+  shiftIds: number[];
+  comment: string | null;
+  operationId: number | null;
+  version: number;
+  /** Какие смены закрыла; shiftId null — поправка «долг на начало». */
+  covered: { shiftId: number | null; date: string | null; amount: number }[];
+}
+
+export interface WorkshopSettlement {
+  payer: string | null;
+  /** Долг сейчас; минус — аванс. */
+  debt: number;
+  period: { from: string; to: string; opening: number; delivered: number; kaspi: number; cash: number; adjusted: number; closing: number };
+  unpaid: UnpaidShift[];
+  points: PointRow[];
+  days: DebtDay[];
+  /** Оплаты и поправки периода, новые сверху. */
+  rows: SettlementRow[];
+  /** Имена точек для подсказки. */
+  names: string[];
+  /** Смены для выбора «за какие смены», новые сверху. */
+  shifts: { id: number; labelDate: string; rest: number }[];
 }
