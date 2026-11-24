@@ -83,6 +83,7 @@ import { createWorkshopClose } from './modules/workshop/close';
 import { createWorkshopOrders } from './modules/workshop/orders';
 import { createWorkshopProducts } from './modules/workshop/products';
 import { createWorkshopReports } from './modules/workshop/reports';
+import { createWorkshopSales } from './modules/workshop/sales';
 import { registerWorkshopRoutes } from './modules/workshop/routes';
 import { createWorkshopShifts } from './modules/workshop/shifts';
 import { createSplitPresetsService } from './modules/split-presets/service';
@@ -247,6 +248,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     downloads,
     products: workshopProducts,
     reports: createWorkshopReports({ db, products: workshopProducts, shifts: workshopShifts, timezone: config.timezone, now }),
+    sales: createWorkshopSales({ db, timezone: config.timezone, now }),
     orders: createWorkshopOrders({ db, audit, products: workshopProducts, now }),
     shifts: workshopShifts,
     closing: createWorkshopClose({ db, audit, docs: stockDocs, operations, shifts: workshopShifts, timezone: config.timezone, now }),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WORKSHOP_DASHBOARDS } from '../shared/analytics-catalog';
 import type { BusinessTemplate, CategoryLeaf } from './types';
 
 export const WORKSHOP_TEMPLATE = 'workshop';
@@ -27,4 +28,5 @@ export const workshop: BusinessTemplate = {
   ],
   integrations: [],
   stock: 'workshop',
+  analytics: { dashboards: WORKSHOP_DASHBOARDS, tiles: [] },
 };

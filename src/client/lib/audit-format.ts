@@ -1,4 +1,4 @@
-import { CLUB_DASHBOARDS, CLUB_TILES } from '../../shared/analytics-catalog';
+import { CLUB_DASHBOARDS, CLUB_TILES, WORKSHOP_DASHBOARDS } from '../../shared/analytics-catalog';
 import { PART_LABEL, type IndicatorPart } from '../../shared/report-indicators';
 import type { ImportUndoResult } from '../../shared/schemas/imports';
 import { ANALYTICS_CARDS } from './analytics';
@@ -135,7 +135,7 @@ const ONE_ROW: Record<string, (b: Record<string, unknown>, a: Record<string, unk
 
 /** Подписи карточек и плиток «Аналитики» для истории (спецификация «Аналитика клуба», §10). */
 // у карточек и плиток свои ключи (`revenue` есть и там, и там) — подписи раздельно
-const CARD_LABELS = new Map<string, string>([...ANALYTICS_CARDS.map((c) => [c.key, c.title] as const), ...CLUB_DASHBOARDS.map((d) => [d.key, d.title] as const)]);
+const CARD_LABELS = new Map<string, string>([...ANALYTICS_CARDS.map((c) => [c.key, c.title] as const), ...[...CLUB_DASHBOARDS, ...WORKSHOP_DASHBOARDS].map((d) => [d.key, d.title] as const)]);
 const TILE_LABELS = new Map<string, string>(CLUB_TILES.map((t) => [t.key, t.label] as const));
 
 /** Видимые элементы настройки по порядку, подписями каталога. */

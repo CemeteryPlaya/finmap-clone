@@ -201,6 +201,61 @@ export interface WorkshopReport {
   stock: BalanceTotals;
 }
 
+/** Изделие в «Продажах изделий»; «за раз» — один отпуск. */
+export interface SalesRow {
+  productId: number;
+  projectId: number;
+  name: string;
+  packNote: string | null;
+  archived: boolean;
+  packs: number;
+  /** Пачек за прошлый период. */
+  prevPacks: number;
+  revenue: number;
+  /** Доля в сумме продаж. */
+  shareBp: number | null;
+  sales: number;
+  /** Пачек за раз: в среднем, меньше и больше всего; не продавалось — null. */
+  avg: number | null;
+  min: number | null;
+  max: number | null;
+  /** В среднем за закрытую смену цеха изделия. */
+  perShift: number | null;
+  returned: number;
+  /** Из возвращённого — брак. */
+  defect: number;
+}
+
+export interface SalesBuyer {
+  /** Кому отпустили; имени нет — null. */
+  who: string | null;
+  sales: number;
+  packs: number;
+  revenue: number;
+}
+
+export interface WorkshopSales {
+  rows: SalesRow[];
+  buyers: SalesBuyer[];
+  totals: { packs: number; revenue: number; sales: number; shifts: number; avgPacks: number | null; avgRevenue: number | null };
+  prev: { from: string; to: string; packs: number; revenue: number; sales: number };
+  /** Незакрытые смены периода: их продажи войдут после закрытия. */
+  openShifts: { id: number; projectId: number; labelDate: string }[];
+}
+
+/** Строка отпуска изделия. */
+export interface SalesLine {
+  moveId: number;
+  shiftId: number;
+  projectId: number;
+  labelDate: string;
+  at: string;
+  who: string | null;
+  productId: number;
+  qty: number;
+  amount: number;
+}
+
 export interface BalanceTotals {
   /** Материалы по закупу (партии). */
   materials: number;

@@ -3,6 +3,7 @@ import { addDays, isValidDate } from '../dates';
 import { QTY_MAX, STOCK_UNITS } from '../stock-qty';
 import { nameField } from '../text';
 import { targetError } from '../workshop/cost';
+import { checkRange, reportDate } from './analytics';
 import { paidAt } from './operations';
 import { STOCK_ITEM_NAME_MAX, STOCK_LINE_AMOUNT_MAX } from './stock';
 
@@ -122,4 +123,13 @@ export const workshopReportQuerySchema = z
   .refine((q) => q.from === undefined || q.to === undefined || q.from <= q.to, 'Начало периода позже конца')
   .refine((q) => q.from === undefined || q.to === undefined || addDays(q.from, WORKSHOP_REPORT_DAYS) >= q.to, `Период — не длиннее ${WORKSHOP_REPORT_DAYS} дней`);
 export type WorkshopReportQuery = z.infer<typeof workshopReportQuerySchema>;
+
+/** «Продажи изделий» («Аналитика»): период по дате смены, цех — один или все. */
+const salesShape = { from: reportDate, to: reportDate, workshop: z.coerce.number().int().positive().optional() };
+const salesRange = (v: { from: string; to: string }, ctx: z.RefinementCtx) => void checkRange(v, ctx);
+export const workshopSalesQuerySchema = z.object(salesShape).superRefine(salesRange);
+export type WorkshopSalesQuery = z.output<typeof workshopSalesQuerySchema>;
+export const workshopSalesRowsQuerySchema = z.object({ ...salesShape, product: z.coerce.number().int().positive(), cursor: z.coerce.number().int().min(0).default(0) }).superRefine(salesRange);
+export type WorkshopSalesRowsQuery = z.output<typeof workshopSalesRowsQuerySchema>;
+
 export const workshopShiftsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(30) });

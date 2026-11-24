@@ -11,6 +11,8 @@ import {
   workshopProductCreateSchema,
   workshopProductUpdateSchema,
   workshopReportQuerySchema,
+  workshopSalesQuerySchema,
+  workshopSalesRowsQuerySchema,
   workshopSettingsSchema,
   workshopShiftCreateSchema,
   workshopShiftsQuerySchema,
@@ -24,6 +26,7 @@ import type { WorkshopCloseService } from './close';
 import type { WorkshopOrdersService } from './orders';
 import type { WorkshopProductsService } from './products';
 import type { WorkshopReportsService } from './reports';
+import type { WorkshopSalesService } from './sales';
 import { listWorkshops } from './scope';
 import type { WorkshopShiftsService } from './shifts';
 
@@ -39,8 +42,8 @@ type M = { Params: { cid: string; wid: string; sid: string; mid: string } };
 const BASE = '/api/v1/companies/:cid/workshops';
 
 /** «Производство» (спецификация 2026-11-24-workshop). Доступ к компании решает политика маршрутов. */
-export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; products: WorkshopProductsService; shifts: WorkshopShiftsService; closing: WorkshopCloseService; reports: WorkshopReportsService; orders: WorkshopOrdersService; downloads?: Downloads }): void {
-  const { db, products, shifts, closing, reports, orders } = deps;
+export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; products: WorkshopProductsService; shifts: WorkshopShiftsService; closing: WorkshopCloseService; reports: WorkshopReportsService; sales: WorkshopSalesService; orders: WorkshopOrdersService; downloads?: Downloads }): void {
+  const { db, products, shifts, closing, reports, sales, orders } = deps;
   const at = (p: { cid: string; wid: string; sid: string }) => [parseId(p.cid), parseId(p.wid), parseId(p.sid)] as const;
 
   app.get<C>(BASE, async (req) => ({ workshops: await listWorkshops(db, parseId(req.params.cid)) }));
@@ -108,6 +111,14 @@ export function registerWorkshopRoutes(app: FastifyInstance, deps: { db: Db; pro
     sendFile(reply, await reports.exportXlsx(parseId(req.params.cid), parseId(req.params.wid), workshopReportQuerySchema.parse(req.query)), deps.downloads ?? inlineDownloads),
   );
   app.get<W>(`${BASE}/:wid/balance`, async (req) => reports.balance(parseId(req.params.cid), parseId(req.params.wid)));
+
+  // ---- «Продажи изделий»: раздел «Аналитика» — адрес под /analytics, роли «Без аналитики» закрыт
+  const salesUrl = '/api/v1/companies/:cid/analytics/workshop-sales';
+  app.get<C>(salesUrl, async (req) => sales.report(parseId(req.params.cid), workshopSalesQuerySchema.parse(req.query)));
+  app.get<C>(`${salesUrl}/rows`, async (req) => sales.rows(parseId(req.params.cid), workshopSalesRowsQuerySchema.parse(req.query)));
+  app.get<C>(`${salesUrl}.xlsx`, async (req, reply) =>
+    sendFile(reply, await sales.exportXlsx(parseId(req.params.cid), workshopSalesQuerySchema.parse(req.query)), deps.downloads ?? inlineDownloads),
+  );
 
   // ---- заявки
   app.get<W>(`${BASE}/:wid/orders`, async (req) => {

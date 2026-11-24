@@ -69,6 +69,17 @@ export const CLUB_DASHBOARDS: readonly DashboardDef[] = [
   },
 ];
 
+/** Дашборды «Производственного цеха». */
+export const WORKSHOP_DASHBOARDS: readonly DashboardDef[] = [
+  {
+    key: 'sales',
+    title: 'Продажи изделий',
+    description: 'Что продаётся лучше, сколько берут за раз, кому',
+    help: 'Отпущенные пачки по изделиям за период по дате смены: сколько продано и на какую сумму, сколько берут за один отпуск, сколько уходит за смену, сколько вернули и как изменилось к прошлому периоду. Считаются закрытые смены — суммы те же, что в «Производство → Отчёты».',
+    path: 'workshop-sales',
+  },
+];
+
 /** Каталог плиток «Обзора» (§4): восемь по умолчанию, затем остальные. */
 export const CLUB_TILES: readonly TileDef[] = [
   { key: 'revenue', label: 'Выручка', unit: 'money', byDefault: true, report: 'revenue' },

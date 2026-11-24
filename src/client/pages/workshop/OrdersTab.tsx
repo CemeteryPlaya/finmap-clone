@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { useOutletContext } from 'react-router';
 import { addDays, formatDateRu, todayInTimezone } from '../../../shared/dates';
 import { formatQty, QTY_SCALE, UNIT_LABELS } from '../../../shared/stock-qty';
@@ -9,6 +9,7 @@ import { Modal } from '../../components/Modal';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { NumberInput } from '../../components/stock/NumberInput';
 import { alertClass, btnDanger, btnPrimary, btnSecondary, inputClass, noticeClass } from '../../components/ui';
+import { ItemLink } from '../../components/workshop/ItemLink';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/query';
 import { parsePacks, useOrders, useProducts, workshopRequest } from '../../lib/workshop';
@@ -77,7 +78,10 @@ function Orders({ today }: { today: string }) {
                 {orders.data.plan.products.map((p) => (
                   <li key={p.productId} className="flex flex-wrap justify-between gap-x-4">
                     <span>
-                      {p.name}: заявка {formatQty(p.ordered)}
+                      <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="product" itemId={p.productId}>
+                        {p.name}
+                      </ItemLink>
+                      : заявка {formatQty(p.ordered)}
                       {p.left > 0 && `, на полке ${formatQty(p.left)}`}
                     </span>
                     <strong className="tabular-nums">{p.bases === null ? '—' : p.bases === 0 ? 'хватает' : `${formatQty(p.bases)} × ${p.baseLabel}`}</strong>
@@ -86,7 +90,16 @@ function Orders({ today }: { today: string }) {
               </ul>
               {orders.data.plan.shortage.length > 0 && (
                 <p className={`${alertClass} mt-3 mb-0`}>
-                  Не хватит материалов: {orders.data.plan.shortage.map((s) => `${s.name} — нужно ${formatQty(s.need)}, есть ${formatQty(s.have)} ${UNIT_LABELS[s.unit]}`).join('; ')}
+                  Не хватит материалов:{' '}
+                  {orders.data.plan.shortage.map((s, i) => (
+                    <Fragment key={s.itemId}>
+                      {i > 0 && '; '}
+                      <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="material" itemId={s.itemId}>
+                        {s.name}
+                      </ItemLink>
+                      {` — нужно ${formatQty(s.need)}, есть ${formatQty(s.have)} ${UNIT_LABELS[s.unit]}`}
+                    </Fragment>
+                  ))}
                 </p>
               )}
             </section>

@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { useOutletContext } from 'react-router';
-import { addDays, formatDateRu, todayInTimezone } from '../../../shared/dates';
+import type { ReactNode } from 'react';
+import { Link, useOutletContext, useSearchParams } from 'react-router';
+import { addDays, formatDateRu, isValidDate, todayInTimezone } from '../../../shared/dates';
 import { formatMoney, MONEY_SCREEN, MONEY_SCREEN_BEFORE } from '../../../shared/money';
 import { formatQty, QTY_SCALE } from '../../../shared/stock-qty';
 import { WORKSHOP_REPORT_DAYS } from '../../../shared/schemas/workshop';
@@ -9,6 +9,7 @@ import { ExcelLink } from '../../components/analytics/ReportParts';
 import { DateField } from '../../components/DateField';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { inputClass, noticeClass } from '../../components/ui';
+import { ItemLink, linkClass } from '../../components/workshop/ItemLink';
 import { useMeta } from '../../lib/query';
 import { deviationText, reportExcelHref, shareText, useShifts, useWorkshopReport } from '../../lib/workshop';
 import type { WorkshopOutletContext } from './WorkshopPage';
@@ -26,12 +27,25 @@ export function ReportsTab() {
 function Reports({ today }: { today: string }) {
   const { company, workshop } = useOutletContext<WorkshopOutletContext>();
   const shifts = useShifts(company.id, workshop.projectId);
-  /** null — последняя смена; число — смена; 'period' — период. */
-  const [mode, setMode] = useState<number | 'period' | null>(null);
-  const [from, setFrom] = useState(() => addDays(today, -6));
-  const [to, setTo] = useState(today);
+  // выбор — в адресе: возврат из карточки изделия показывает тот же отчёт
+  const [search, setSearch] = useSearchParams();
+  const dateOf = (key: string) => {
+    const v = search.get(key);
+    return v !== null && isValidDate(v) ? v : null;
+  };
   const latest = shifts.data?.[0]?.id ?? null;
-  const selected = mode ?? latest;
+  // вечерняя смена датирована завтра — период по умолчанию её включает
+  const last = shifts.data?.[0]?.labelDate ?? today;
+  const to = dateOf('to') ?? (last > today ? last : today);
+  const from = dateOf('from') ?? addDays(to, -6);
+  const picked = shifts.data?.find((s) => String(s.id) === search.get('shift'))?.id ?? null;
+  const selected = search.has('from') || search.has('to') ? 'period' : (picked ?? latest);
+  const set = (patch: { shift?: string; from?: string; to?: string }) => {
+    const next = new URLSearchParams(search);
+    for (const key of ['shift', 'from', 'to']) next.delete(key);
+    for (const [key, v] of Object.entries(patch)) next.set(key, v);
+    setSearch(next, { replace: true });
+  };
   const query = selected === 'period' ? (from <= to && addDays(from, WORKSHOP_REPORT_DAYS) >= to ? `from=${from}&to=${to}` : null) : selected === null ? null : `shift=${selected}`;
   const report = useWorkshopReport(company.id, workshop.projectId, query);
   if (!shifts.data) return <Pending queries={[shifts]} />;
@@ -41,7 +55,7 @@ function Reports({ today }: { today: string }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm text-muted">
           Показать
-          <select value={selected ?? ''} onChange={(e) => setMode(e.target.value === 'period' ? 'period' : Number(e.target.value))} className={`${inputClass} min-h-11 py-2 text-base text-ink`}>
+          <select value={selected ?? ''} onChange={(e) => set(e.target.value === 'period' ? { from, to } : { shift: e.target.value })} className={`${inputClass} min-h-11 py-2 text-base text-ink`}>
             <option value="period">За период</option>
             {shifts.data.map((s) => (
               <option key={s.id} value={s.id}>
@@ -53,11 +67,16 @@ function Reports({ today }: { today: string }) {
         </label>
         {selected === 'period' && (
           <>
-            <DateField label="С" value={from} today={today} onChange={setFrom} className="w-44" />
-            <DateField label="По" value={to} today={today} onChange={setTo} className="w-44" error={from > to ? 'Раньше начала' : addDays(from, WORKSHOP_REPORT_DAYS) < to ? `Не длиннее ${WORKSHOP_REPORT_DAYS} дней` : undefined} />
+            <DateField label="С" value={from} today={today} onChange={(v) => set({ from: v, to })} className="w-44" />
+            <DateField label="По" value={to} today={today} onChange={(v) => set({ from, to: v })} className="w-44" error={from > to ? 'Раньше начала' : addDays(from, WORKSHOP_REPORT_DAYS) < to ? `Не длиннее ${WORKSHOP_REPORT_DAYS} дней` : undefined} />
           </>
         )}
         {query && <ExcelLink size="size-11" href={reportExcelHref(company.id, workshop.projectId, query)} />}
+        {company.role !== 'no_analytics' && (
+          <Link to={`/c/${company.id}/analytics/workshop-sales?workshop=${workshop.projectId}`} className={`${linkClass} ml-auto py-3 text-sm`}>
+            Что продаётся лучше
+          </Link>
+        )}
       </div>
       <StaleNotice queries={[report]} />
       {query !== null && !report.data && <Pending queries={[report]} />}
@@ -67,6 +86,7 @@ function Reports({ today }: { today: string }) {
 }
 
 function View({ report, currency }: { report: WorkshopReport; currency: string }) {
+  const { company, workshop } = useOutletContext<WorkshopOutletContext>();
   const money = (v: number) => formatMoney(v, currency, MONEY_SCREEN);
   const { baked, sold, stock, returns, internal } = report;
   return (
@@ -124,7 +144,9 @@ function View({ report, currency }: { report: WorkshopReport; currency: string }
                   return (
                     <tr key={p.productId} className="border-b border-field">
                       <th scope="row" className="px-2 py-3 text-left font-semibold">
-                        {p.name}
+                        <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="product" itemId={p.productId}>
+                          {p.name}
+                        </ItemLink>
                         {p.bases > 0 && (
                           <span className="block text-xs font-normal text-muted">
                             {formatQty(p.bases)} × {p.baseLabel}

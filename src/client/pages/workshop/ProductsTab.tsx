@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { useOutletContext } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
 import { formatMoney, MONEY_SCREEN } from '../../../shared/money';
 import { formatBp } from '../../../shared/percent';
 import { qtyInputText, QTY_SCALE, STOCK_UNITS, UNIT_LABELS, type StockUnit } from '../../../shared/stock-qty';
@@ -10,6 +10,7 @@ import { Modal } from '../../components/Modal';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { NumberInput } from '../../components/stock/NumberInput';
 import { alertClass, btnIcon, btnPrimary, btnSecondary, btnSmall, inputClass, noticeClass, phoneFullScreenModal } from '../../components/ui';
+import { linkClass, useLinkedItem } from '../../components/workshop/ItemLink';
 import { api, ApiError } from '../../lib/api';
 import { amountInputText } from '../../lib/journal-format';
 import { buildProduct, invalidateWorkshop, parseMoney, parsePacks, parsePercent, shareText, unitOf, useMaterials, useProducts, workshopRequest, type ProductDraft } from '../../lib/workshop';
@@ -25,10 +26,12 @@ export function ProductsTab() {
   const [editing, setEditing] = useState<{ id: number | null; key: number } | null>(null);
   const [adding, setAdding] = useState<{ material: MaterialDto | null; key: number } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const link = useLinkedItem();
   if (!products.data || !materials.data) return <Pending queries={[products, materials]} />;
   const money = (v: number) => formatMoney(v, company.baseCurrency, MONEY_SCREEN);
   const list = products.data.filter((p) => showArchived || !p.archivedAt);
   const mats = materials.data.filter((m) => showArchived || !m.archivedAt);
+  const linked = products.data.find((p) => p.itemId === link.itemId) ?? null;
   const archived = [...products.data, ...materials.data].some((x) => x.archivedAt);
   const edit = (id: number | null) => setEditing({ id, key: (editing?.key ?? 0) + 1 });
   const editMaterial = (material: MaterialDto | null) => setAdding({ material, key: (adding?.key ?? 0) + 1 });
@@ -121,6 +124,8 @@ export function ProductsTab() {
           onClose={() => setEditing(null)}
         />
       )}
+      {/* карточка по ссылке `?item=`; закрытие возвращает туда, откуда пришли */}
+      {linked && !editing && <ProductEditor key={`link-${linked.itemId}`} product={linked} materials={materials.data} onClose={link.close} />}
       {adding && <MaterialDialog key={adding.key} material={adding.material} onClose={() => setAdding(null)} />}
     </div>
   );
@@ -453,6 +458,15 @@ function ProductEditor(props: { product: ProductDto | null; materials: MaterialD
             )}
           </div>
         </fieldset>
+        {p && (
+          <p className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            {company.role !== 'no_analytics' && (
+              <Link to={`/c/${company.id}/analytics/workshop-sales?workshop=${workshop.projectId}&product=${p.itemId}`} className={linkClass}>
+                Продажи изделия
+              </Link>
+            )}
+          </p>
+        )}
         {message && (
           <p role="alert" className={`${alertClass} mt-4 mb-0`}>
             {message}

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router';
 import { formatDateRu, formatDateTime, timeOfDay } from '../../../shared/dates';
 import { formatMoney, MONEY_SCREEN } from '../../../shared/money';
@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { alertClass, btnPrimary, btnSecondary, btnSmall, inputClass, noticeClass } from '../../components/ui';
 import { BatchDialog, CloseDialog, InternalDialog, OutputDialog, ReleaseDialog, ReturnDialog } from '../../components/workshop/ShiftDialogs';
+import { ItemLink } from '../../components/workshop/ItemLink';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/query';
 import { deviationText, useMaterials, useProducts, useShift, useShifts, workshopRequest } from '../../lib/workshop';
@@ -125,6 +126,11 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
     }
   };
   const editMove = (m: MoveDto) => (m.kind === 'release' ? show({ kind: 'release', move: m }) : m.kind === 'return' ? show({ kind: 'return', move: m }) : show({ kind: 'internal', move: m }));
+  const product = (r: ShiftRowDto) => (
+    <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="product" itemId={r.productId}>
+      {r.name}
+    </ItemLink>
+  );
   const total = (f: (r: ShiftRowDto) => number) => shift.rows.reduce((s, r) => s + f(r), 0);
   const deleted = shift.postings.filter((p) => p.deleted);
 
@@ -204,7 +210,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                 {shift.rows.map((r) => (
                   <tr key={r.productId} className="border-b border-field">
                     <th scope="row" className="px-2 py-3 text-left font-semibold">
-                      {r.name}
+                      {product(r)}
                       <span className="block text-xs font-normal text-muted">{[r.packNote && `пачка ${r.packNote}`, money(r.price)].filter(Boolean).join(', ')}</span>
                     </th>
                     <td className={td}>{r.ordered ? formatQty(r.ordered) : '—'}</td>
@@ -245,7 +251,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
             {shift.rows.map((r) => (
               <li key={r.productId} className={card}>
                 <div className="flex items-baseline justify-between gap-3">
-                  <strong>{r.name}</strong>
+                  <strong>{product(r)}</strong>
                   <span className="text-sm text-muted">
                     остаток <strong className="text-lg text-ink tabular-nums">{formatQty(r.left)}</strong>
                   </span>
@@ -273,7 +279,11 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                   key={b.id}
                   onEdit={editable ? () => show({ kind: 'batch', batch: b }) : undefined}
                   editLabel={`Изменить замес ${row?.name ?? ''} ${timeOfDay(b.at, tz)}`}
-                  text={`${timeOfDay(b.at, tz)} ${row?.name ?? ''}, ${formatQty(b.bases)} × ${row?.baseLabel ?? 'мешок'}`}
+                  text={
+                    <>
+                      {timeOfDay(b.at, tz)} {row && !editable ? product(row) : (row?.name ?? '')}, {formatQty(b.bases)} × {row?.baseLabel ?? 'мешок'}
+                    </>
+                  }
                   note={b.missingPrice ? 'не у всех материалов есть цена закупа' : undefined}
                   value={money(b.materials)}
                 />
@@ -296,7 +306,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                 onEdit={editable && !m.paid ? () => editMove(m) : undefined}
                 editLabel={`Изменить: ${MOVE_TITLE[m.kind]} ${timeOfDay(m.at, tz)}`}
                 text={`${timeOfDay(m.at, tz)} ${m.kind === 'release' ? (m.who ?? MOVE_TITLE.release) : `${MOVE_TITLE[m.kind]}${m.who ? `: ${m.who}` : ''}`}`}
-                note={moveNote(m, shift)}
+                note={editable && !m.paid ? moveNote(m, shift) : moveLinks(m, shift, company.id, workshop.projectId)}
                 value={m.kind === 'release' ? money(m.total) : ''}
                 extra={
                   m.payment === 'later' && !m.paid && !readOnly ? (
@@ -346,15 +356,42 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
   );
 }
 
+const payText = (m: MoveDto) => (m.payment ? `${m.payment === 'later' && m.paid ? 'оплачено' : WORKSHOP_PAYMENT_LABELS[m.payment]}` : '');
+const lineQty = (l: MoveDto['lines'][number]) => `${formatQty(l.qty)}${l.unit === 'pack' ? '' : ` ${UNIT_LABELS[l.unit]}`}`;
+const returnText = (m: MoveDto) => `вернули ${formatQty(m.returnedQty ?? 0)}, выдали ${formatQty(m.lines[0]?.qty ?? 0)}`;
+
+/** Состав движения текстом — внутри кнопки «Изменить», где ссылок быть не может. */
 function moveNote(m: MoveDto, shift: ShiftDto): string {
-  const name = (id: number) => shift.rows.find((r) => r.productId === id)?.name ?? '';
+  if (m.kind === 'return') return `${shift.rows.find((r) => r.productId === m.productId)?.name ?? ''}: ${returnText(m)}`;
+  return [m.lines.map((l) => `${l.name} ${lineQty(l)}`).join(', '), payText(m)].filter(Boolean).join(' · ');
+}
+
+/** То же ссылками: изделие — карточка, материал внутреннего расхода — история закупа. */
+function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: number): ReactNode {
+  const link = (itemId: number, name: string) => (
+    <ItemLink companyId={companyId} workshopId={workshopId} kind={shift.rows.some((r) => r.productId === itemId) ? 'product' : 'material'} itemId={itemId}>
+      {name}
+    </ItemLink>
+  );
   if (m.kind === 'return') {
-    const fresh = m.lines[0]?.qty ?? 0;
-    return `${name(m.productId!)}: вернули ${formatQty(m.returnedQty ?? 0)}, выдали ${formatQty(fresh)}`;
+    return (
+      <>
+        {link(m.productId!, shift.rows.find((r) => r.productId === m.productId)?.name ?? '')}: {returnText(m)}
+      </>
+    );
   }
-  const list = m.lines.map((l) => `${l.name} ${formatQty(l.qty)}${l.unit === 'pack' ? '' : ` ${UNIT_LABELS[l.unit]}`}`).join(', ');
-  const pay = m.payment ? `${m.payment === 'later' && m.paid ? 'оплачено' : WORKSHOP_PAYMENT_LABELS[m.payment]}` : '';
-  return [list, pay].filter(Boolean).join(' · ');
+  const pay = payText(m);
+  return (
+    <>
+      {m.lines.map((l, i) => (
+        <Fragment key={l.itemId}>
+          {i > 0 && ', '}
+          {link(l.itemId, l.name)} {lineQty(l)}
+        </Fragment>
+      ))}
+      {pay && ` · ${pay}`}
+    </>
+  );
 }
 
 function Norm({ row }: { row: ShiftRowDto }) {
@@ -381,7 +418,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: Rea
   );
 }
 
-function Line(props: { text: string; note?: string; value: string; onEdit?: () => void; editLabel: string; extra?: ReactNode }) {
+function Line(props: { text: ReactNode; note?: ReactNode; value: string; onEdit?: () => void; editLabel: string; extra?: ReactNode }) {
   const body = (
     <>
       <span className="flex justify-between gap-3">

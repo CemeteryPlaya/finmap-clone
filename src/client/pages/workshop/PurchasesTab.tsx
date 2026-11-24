@@ -8,6 +8,7 @@ import { Modal } from '../../components/Modal';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { DocForm, type DocFormRequest } from '../../components/stock/DocForm';
 import { btnPrimary, btnSecondary } from '../../components/ui';
+import { useLinkedItem } from '../../components/workshop/ItemLink';
 import { useCounterparties } from '../../lib/queries';
 import { useMeta } from '../../lib/query';
 import { useStockDocs } from '../../lib/stock';
@@ -27,12 +28,15 @@ export function PurchasesTab() {
   const meta = useMeta();
   const [form, setForm] = useState<{ request: DocFormRequest; key: number } | null>(null);
   const [history, setHistory] = useState<MaterialDto | null>(null);
+  const link = useLinkedItem();
   if (!docs.data || !materials.data || !meta.data) return <Pending queries={[docs, materials, meta]} />;
   const tz = meta.data.timezone;
   const money = (v: number) => formatMoney(v, company.baseCurrency, MONEY_SCREEN);
   const supplier = new Map((counterparties.data ?? []).map((c) => [c.id, c.name]));
   // выход смены — тоже «Поступление», но не закуп
   const list = docs.data.docs.filter((d) => d.source !== 'workshop');
+  // `?item=` — история материала по ссылке; архивный — тоже
+  const linked = history === null ? (materials.data.find((m) => m.itemId === link.itemId) ?? null) : null;
   const show = (request: DocFormRequest) => setForm({ request, key: (form?.key ?? 0) + 1 });
 
   return (
@@ -106,6 +110,7 @@ export function PurchasesTab() {
         />
       )}
       {history && <PriceHistory companyId={company.id} currency={company.baseCurrency} timeZone={tz} material={history} onClose={() => setHistory(null)} />}
+      {linked && <PriceHistory key={`link-${linked.itemId}`} companyId={company.id} currency={company.baseCurrency} timeZone={tz} material={linked} onClose={link.close} />}
     </div>
   );
 }

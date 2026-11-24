@@ -62,7 +62,7 @@ export function WorkshopPage() {
     const next = new URLSearchParams(search);
     next.set('workshop', String(id));
     // прошлая смена и период — другого цеха
-    next.delete('shift');
+    for (const key of ['shift', 'from', 'to', 'item']) next.delete(key);
     setSearch(next, { replace: true });
   };
 

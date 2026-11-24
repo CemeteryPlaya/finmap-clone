@@ -32,13 +32,16 @@ export type AnalyticsSettingKey = 'dashboards' | `tiles.${string}`;
 
 type WithAnalytics = BusinessTemplate & { analytics: NonNullable<BusinessTemplate['analytics']> };
 
+/** Плитки «Обзора» есть не у каждого шаблона (у цеха — нет). */
+const withTiles = (templates: readonly WithAnalytics[]) => templates.filter((t) => t.analytics.tiles.length > 0);
+
 /** Настройки компании, сведённые с каталогом шаблонов в ходу. */
 function build(templates: readonly WithAnalytics[], stored: Map<string, unknown>): AnalyticsSettingsView {
   const available = [{ key: FINANCE_GROUP.key, cards: [...FINANCE_CARD_KEYS] }, ...templates.map((t) => ({ key: t.key, cards: t.analytics.dashboards.map((c) => c.key) }))];
   return {
     dashboards: resolveDashboards((stored.get('dashboards') as SavedDashboards | undefined) ?? null, available),
     groups: [{ ...FINANCE_GROUP }, ...templates.map((t) => ({ key: t.key, title: t.name }))],
-    tiles: Object.fromEntries(templates.map((t) => [t.key, resolveTiles((stored.get(`tiles.${t.key}`) as SavedTiles | undefined) ?? null, t.analytics.tiles)])),
+    tiles: Object.fromEntries(withTiles(templates).map((t) => [t.key, resolveTiles((stored.get(`tiles.${t.key}`) as SavedTiles | undefined) ?? null, t.analytics.tiles)])),
     catalog: Object.fromEntries(templates.map((t) => [t.key, { dashboards: t.analytics.dashboards, tiles: t.analytics.tiles }])),
   };
 }
@@ -49,7 +52,7 @@ const current = (v: AnalyticsSettingsView, key: AnalyticsSettingKey) => (key ===
 /** Ключ настройки компании: `dashboards` или плитки шаблона, проекты которого есть в компании; иначе 404. */
 function checkKey(key: string, templates: readonly WithAnalytics[]): AnalyticsSettingKey {
   if (key === 'dashboards') return key;
-  if (key.startsWith('tiles.') && templates.some((t) => `tiles.${t.key}` === key)) return key as AnalyticsSettingKey;
+  if (key.startsWith('tiles.') && withTiles(templates).some((t) => `tiles.${t.key}` === key)) return key as AnalyticsSettingKey;
   throw new AppError(404, 'NOT_FOUND', 'Настройка не найдена');
 }
 

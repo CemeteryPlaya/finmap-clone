@@ -29,6 +29,7 @@ import { ProductsTab } from './pages/workshop/ProductsTab';
 import { PurchasesTab } from './pages/workshop/PurchasesTab';
 import { ReportsTab } from './pages/workshop/ReportsTab';
 import { ShiftTab } from './pages/workshop/ShiftTab';
+import { WorkshopSalesPage } from './pages/analytics/WorkshopSalesPage';
 import { WorkshopIndex, WorkshopPage } from './pages/workshop/WorkshopPage';
 import { CompaniesSettings } from './pages/settings/CompaniesSettings';
 import { ProjectsSettings } from './pages/settings/ProjectsSettings';
@@ -78,6 +79,7 @@ export const router = createBrowserRouter([
               { path: 'club/load', element: <ClubLoadPage /> },
               { path: 'club/guests', element: <ClubGuestsPage /> },
               { path: 'club/bar', element: <ClubBarPage /> },
+              { path: 'workshop-sales', element: <WorkshopSalesPage /> },
               { path: '*', element: <Navigate to=".." replace /> },
             ],
           },

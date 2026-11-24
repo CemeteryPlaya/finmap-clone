@@ -1,6 +1,6 @@
 import { Link, useOutletContext } from 'react-router';
 import { HelpButton } from '../components/HelpButton';
-import { ANALYTICS_CARDS, analyticsGroups, useClubScope, type AnalyticsCard, type CardGroup, type CardIcon } from '../lib/analytics';
+import { ANALYTICS_CARDS, analyticsGroups, CLUB_GROUP, useClubScope, type AnalyticsCard, type CardGroup, type CardIcon } from '../lib/analytics';
 import { useAnalyticsSettings } from '../lib/analytics-settings';
 import type { CompanyOutletContext } from './CompanyLayout';
 
@@ -66,7 +66,7 @@ function Card({ card, companyId }: { card: AnalyticsCard; companyId: number }) {
 export function AnalyticsPage() {
   const { company } = useOutletContext<CompanyOutletContext>();
   const settings = useAnalyticsSettings(company.id);
-  const hasClub = (settings.data?.groups.length ?? 0) > 1;
+  const hasClub = settings.data?.groups.some((g) => g.key === CLUB_GROUP) ?? false;
   const scope = useClubScope(company.id, hasClub);
   const groups: CardGroup[] = settings.data ? analyticsGroups(settings.data, scope.data ?? null) : [{ key: 'finance', title: null, cards: [...ANALYTICS_CARDS] }];
   return (

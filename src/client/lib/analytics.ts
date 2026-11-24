@@ -219,8 +219,11 @@ export interface CardGroup {
   cards: AnalyticsCard[];
 }
 
-/** Рисунки карточек клуба; карточка без своего — «показатели». */
-const CLUB_ICONS: Record<string, CardIcon> = { overview: 'gauge', revenue: 'coins' };
+/** Группа карточек клуба — ключ его шаблона. */
+export const CLUB_GROUP = 'computer-club';
+
+/** Рисунки карточек шаблонов; карточка без своего — «показатели». */
+const CLUB_ICONS: Record<string, CardIcon> = { overview: 'gauge', revenue: 'coins', sales: 'coins' };
 
 /** Почему карточки клуба серые (§13): нет подключения Senet или клуб Senet не привязан к проекту. */
 function clubInactive(scope: ClubScopeView | null): string | null {
@@ -239,7 +242,8 @@ function groupCards(settings: AnalyticsSettingsView, group: SavedDashboards['gro
   const shown = group.cards.filter((c) => c.visible).map((c) => c.key);
   if (group.key === 'finance') return shown.flatMap((k) => ANALYTICS_CARDS.filter((c) => c.key === k));
   const defs = settings.catalog[group.key]?.dashboards ?? [];
-  const inactive = clubInactive(scope);
+  // данных Senet ждут только отчёты клуба
+  const inactive = group.key === CLUB_GROUP ? clubInactive(scope) : null;
   return shown.flatMap((k) => defs.filter((d) => d.key === k).map((d) => dashboardCard(d, inactive)));
 }
 

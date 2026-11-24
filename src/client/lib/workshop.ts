@@ -25,6 +25,11 @@ export function workshopHref(companyId: number, tab: string, workshop: number | 
   return `/c/${companyId}/workshop/${tab}${workshop === null ? '' : `?workshop=${workshop}`}`;
 }
 
+export type ItemKind = 'product' | 'material';
+
+/** Адрес позиции: изделие — карточка во вкладке «Изделия и материалы», материал — история закупа во вкладке «Закуп». */
+export const itemHref = (companyId: number, workshop: number, kind: ItemKind, itemId: number) => `${workshopHref(companyId, kind === 'product' ? 'products' : 'purchases', workshop)}&item=${itemId}`;
+
 /** Цех из `?workshop=`: существующий; иначе первый неархивный, иначе первый; цехов нет — null. */
 export function effectiveWorkshop(search: URLSearchParams, list: readonly Workshop[]): Workshop | null {
   const raw = search.get('workshop');

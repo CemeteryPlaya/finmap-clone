@@ -162,11 +162,46 @@ test('производство: цех → закуп → изделие → з�
   await expect(page.getByRole('region', { name: 'Испечено на' })).toContainText('39 600');
   await expect(page.getByRole('table', { name: 'Себестоимость пачки' })).toContainText('ниже цели');
 
+  // название изделия — ссылка на карточку; закрытие возвращает в тот же отчёт
+  await page.getByLabel('Показать').selectOption({ label: 'За период' });
+  await page.getByRole('table', { name: 'Себестоимость пачки' }).getByRole('link', { name: 'Лепёшка' }).click();
+  const linked = page.getByRole('dialog', { name: 'Лепёшка' });
+  await expect(linked.getByLabel('Норма пачек на 1 мешок')).toHaveValue('33');
+  await linked.getByRole('button', { name: 'Отмена' }).click();
+  await expect(linked).toBeHidden();
+  await expect(page).toHaveURL(/workshop\/reports\?.*from=/);
+  await expect(page.getByLabel('Показать')).toHaveValue('period');
+
+  // «Аналитика» → «Продажи изделий»: сколько продано, за раз, кому; отпуски изделия
+  await tabs.getByRole('link', { name: 'Аналитика' }).click();
+  await page.getByRole('list', { name: 'Производственный цех' }).getByRole('link', { name: 'Продажи изделий' }).click();
+  const sold = page.getByRole('table', { name: 'Продажи по изделиям' }).getByRole('row').filter({ hasText: 'Лепёшка' });
+  await expect(sold).toContainText('100');
+  await expect(sold).toContainText('70 000');
+  await expect(page.getByRole('table', { name: 'Кому отпускали' })).toContainText('Машина 1');
+  await sold.getByRole('button', { name: 'Отпуски: Лепёшка, 1' }).click();
+  await expect(page.getByRole('table', { name: 'Отпуски: Лепёшка' })).toContainText('Машина 1');
+  await page.getByRole('button', { name: 'За раз в среднем' }).click();
+  await expect(page).toHaveURL(/sort=avg/);
+  await sold.getByRole('link', { name: 'Лепёшка' }).click();
+  await expect(linked).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/analytics\/workshop-sales/);
+  await expect(page.getByRole('table', { name: 'Отпуски: Лепёшка' })).toBeVisible();
+  await page.goto(`/c/${cid}/workshop/reports`);
+
   // остатки и левая панель
   await nav.getByRole('link', { name: 'Остатки' }).click();
   await expect(page.getByRole('table', { name: 'Остатки материалов' })).toContainText('820 кг');
   await expect(page.getByRole('table', { name: 'Остатки продукции' })).toContainText('14');
   await expect(page.getByRole('group', { name: 'Склад' }).first()).toContainText('Лепёшечный: материалы');
+
+  // название материала — ссылка на историю закупа
+  await page.getByRole('table', { name: 'Остатки материалов' }).getByRole('link', { name: 'Мука' }).click();
+  const prices = page.getByRole('dialog', { name: 'Мука: история закупа' });
+  await expect(prices).toContainText('220');
+  await prices.getByRole('button', { name: 'Закрыть', exact: true }).last().click();
+  await expect(page).toHaveURL(/workshop\/balance/);
 
   // закуп: новая цена видна в истории
   await nav.getByRole('link', { name: 'Закуп' }).click();

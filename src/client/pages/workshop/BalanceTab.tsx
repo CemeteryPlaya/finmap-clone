@@ -7,6 +7,7 @@ import { Pending, StaleNotice } from '../../components/QueryState';
 import { CountForm } from '../../components/stock/CountForm';
 import { DocForm } from '../../components/stock/DocForm';
 import { btnSecondary } from '../../components/ui';
+import { ItemLink } from '../../components/workshop/ItemLink';
 import { useMeta } from '../../lib/query';
 import { invalidateWorkshop, unitOf, useWorkshopBalance } from '../../lib/workshop';
 import type { WorkshopOutletContext } from './WorkshopPage';
@@ -88,7 +89,9 @@ export function WorkshopBalanceTab() {
               {products.map((p) => (
                 <tr key={p.itemId} className="border-b border-field">
                   <th scope="row" className="px-2 py-3 text-left font-medium">
-                    {p.name}
+                    <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="product" itemId={p.itemId}>
+                      {p.name}
+                    </ItemLink>
                     {p.packNote && <span className="block text-xs font-normal text-muted">пачка {p.packNote}</span>}
                   </th>
                   <td className={td}>{formatQty(p.packs)}</td>
@@ -130,7 +133,9 @@ export function WorkshopBalanceTab() {
               {materials.map((m) => (
                 <tr key={m.itemId} className="border-b border-field">
                   <th scope="row" className="px-2 py-3 text-left font-medium">
-                    {m.name}
+                    <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="material" itemId={m.itemId}>
+                      {m.name}
+                    </ItemLink>
                   </th>
                   <td className={`${td} ${m.qty < 0 ? 'font-semibold text-expense-strong' : ''}`}>
                     {formatQty(m.qty)} {UNIT_LABELS[m.unit]}
