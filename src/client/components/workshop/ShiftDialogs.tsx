@@ -2,12 +2,13 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { formatMoney, MONEY_SCREEN } from '../../../shared/money';
 import { formatQty, qtyInputText, QTY_SCALE, UNIT_LABELS } from '../../../shared/stock-qty';
 import { WORKSHOP_PAYMENT_LABELS, WORKSHOP_RETURN_LABELS, type WorkshopMoveInput, type WorkshopPayment } from '../../../shared/schemas/workshop';
-import { timeOfDay } from '../../../shared/dates';
+import { addDays, timeOfDay } from '../../../shared/dates';
 import { deviationBp, normOf, outOfTolerance, replacementDefault } from '../../../shared/workshop/shift';
 import type { BatchDto, MaterialDto, MoveDto, OutputEntryDto, ProductDto, ShiftDto, ShiftRowDto, ShortageDto } from '../../../shared/workshop/types';
 import { ApiError } from '../../lib/api';
 import type { Company } from '../../lib/queries';
-import { batchLinesCost, buildBatchLines, buildRelease, deviationText, packsText, parseBases, parsePacks, parsePositiveMoney, parseUnitQty, releaseTotal, rescaleLines, templateLines, useSettlement, workshopRequest, type BatchLine, type ReleaseLine } from '../../lib/workshop';
+import { batchLinesCost, buildBatchLines, buildRelease, deviationText, packsText, parseBases, parseMoney, parsePacks, parsePositiveMoney, parseUnitQty, releaseTotal, rescaleLines, templateLines, useSettlement, workshopRequest, type BatchLine, type ReleaseLine } from '../../lib/workshop';
+import { DateField } from '../DateField';
 import { Field } from '../Field';
 import { Modal } from '../Modal';
 import { NumberInput } from '../stock/NumberInput';
@@ -28,7 +29,7 @@ export interface ShiftDialogProps {
 const url = (p: ShiftDialogProps) => `/${p.workshopId}/shifts/${p.shift.id}`;
 
 /** Запрос окна: одна отправка за раз, ошибка — в окне, успех закрывает его. */
-function useSubmit(p: ShiftDialogProps) {
+function useSubmit(p: Pick<ShiftDialogProps, 'onDone'>) {
   const [open, setOpen] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -337,6 +338,23 @@ export function OutputDialog(p: ShiftDialogProps & { entry: OutputEntryDto | nul
   );
 }
 
+/** Дата смены: выбирают при открытии (простой, ночная смена) и правят, пока смена открыта. */
+export function ShiftDateDialog(p: { company: Company; workshopId: number; shift: ShiftDto | null; initial: string; today: string; onClose: () => void; onDone: (message?: string | null) => void }) {
+  const s = useSubmit(p);
+  const [date, setDate] = useState(p.initial);
+  const submit = () =>
+    void s.run(async () => {
+      if (p.shift) await workshopRequest(p.company.id, `/${p.workshopId}/shifts/${p.shift.id}`, 'PATCH', { version: p.shift.version, labelDate: date });
+      else await workshopRequest(p.company.id, `/${p.workshopId}/shifts`, 'POST', { labelDate: date });
+    });
+  return (
+    <Frame title={p.shift ? 'Дата смены' : 'Открыть смену'} s={s} onClose={p.onClose} onSubmit={submit} submit={p.shift ? 'Сохранить' : 'Открыть смену'}>
+      <DateField label="Дата смены" value={date} today={p.today} max={addDays(p.today, 1)} onChange={setDate} error={s.fields.labelDate} />
+      <p className="text-sm text-muted">Ночная смена после полудня идёт завтрашней датой. Был простой или дата не та — выберите нужную. Поменять можно, пока смена открыта.</p>
+    </Frame>
+  );
+}
+
 /** Зарплата за смену — одной суммой, вручную. */
 export function WageDialog(p: ShiftDialogProps) {
   const s = useSubmit(p);
@@ -359,6 +377,9 @@ export function WageDialog(p: ShiftDialogProps) {
   );
 }
 
+/** Тиыны → текст поля: «14000», «20000,5». */
+const moneyText = (v: number) => (v / 100).toString().replace('.', ',');
+
 /** Остаток, доступный движению: при правке — вместе с тем, что оно уже забрало. */
 function available(rows: readonly ShiftRowDto[], move: MoveDto | null): ShiftRowDto[] {
   return rows
@@ -366,13 +387,16 @@ function available(rows: readonly ShiftRowDto[], move: MoveDto | null): ShiftRow
     .filter((r) => r.left > 0);
 }
 
-/** «+ Отпуск»: кто забрал, строки «изделие и пачки», в долг или оплачено сразу. */
+/** «+ Отпуск»: кто забрал, строки «изделие и пачки», в долг или оплачено сразу — полностью или сколько дали. */
 export function ReleaseDialog(p: ShiftDialogProps & { move: MoveDto | null; today: string }) {
   const s = useSubmit(p);
   const rows = available(p.shift.rows, p.move);
   const names = useSettlement(p.company.id, p.workshopId, `from=${p.today}&to=${p.today}`).data?.names ?? [];
   const [who, setWho] = useState(p.move?.who ?? '');
   const [payment, setPayment] = useState<WorkshopPayment>(p.move?.payment ?? 'later');
+  const atOnce = p.move && p.move.payment !== 'later' ? p.move.paidAtOnce : null;
+  const [full, setFull] = useState(atOnce === null || atOnce === p.move!.total);
+  const [paidText, setPaidText] = useState(atOnce === null ? '' : moneyText(atOnce));
   const [lines, setLines] = useState<ReleaseLine[]>(() =>
     p.move ? p.move.lines.map((l, key) => ({ key, productId: l.itemId, text: String(l.qty / QTY_SCALE) })) : [{ key: 0, productId: rows.length === 1 ? rows[0]!.productId : null, text: '' }],
   );
@@ -380,8 +404,12 @@ export function ReleaseDialog(p: ShiftDialogProps & { move: MoveDto | null; toda
   const nextKey = Math.max(-1, ...lines.map((l) => l.key)) + 1;
   const patch = (key: number, v: Partial<ReleaseLine>) => setLines((list) => list.map((l) => (l.key === key ? { ...l, ...v } : l)));
   const free = rows.filter((r) => !lines.some((l) => l.productId === r.productId));
+  const total = Math.round(releaseTotal(lines, rows));
+  const money = (v: number) => formatMoney(v, p.company.baseCurrency, MONEY_SCREEN);
+  const got = parseMoney(paidText);
+  const diff = got.ok && paidText.trim() !== '' ? got.value - total : 0;
   const submit = () => {
-    const built = buildRelease(lines, rows, payment, who);
+    const built = buildRelease(lines, rows, payment, who, { full, text: paidText, total });
     setLocal(built.errors);
     if (!built.ok) return s.setError(built.error);
     void s.run(async () => void (await workshopRequest(p.company.id, `${url(p)}/moves${p.move ? `/${p.move.id}` : ''}`, p.move ? 'PATCH' : 'POST', built.value, { money: true })));
@@ -432,9 +460,33 @@ export function ReleaseDialog(p: ShiftDialogProps & { move: MoveDto | null; toda
       )}
       <PaymentChoice value={payment} onChange={setPayment} options={['later', 'cash', 'kaspi']} legend="Оплата" />
       <p className="flex justify-between rounded-xl bg-field px-4 py-3 text-lg">
-        <span>{payment === 'later' ? 'В долг' : 'Оплачено сразу'}</span>
-        <strong className="tabular-nums">{formatMoney(releaseTotal(lines, rows), p.company.baseCurrency, MONEY_SCREEN)}</strong>
+        <span>{payment === 'later' ? WORKSHOP_PAYMENT_LABELS.later : 'К оплате'}</span>
+        <strong className="tabular-nums">{money(total)}</strong>
       </p>
+      {payment !== 'later' && (
+        <>
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-field px-4 font-medium">
+            <input
+              type="checkbox"
+              checked={full}
+              onChange={(e) => {
+                setFull(e.target.checked);
+                // снятие флажка — сумма к оплате уже в поле, остаётся поправить
+                if (!e.target.checked) setPaidText(moneyText(total));
+              }}
+              className="size-5 shrink-0"
+            />
+            Оплачено полностью
+          </label>
+          {!full && (
+            <Field label={`Получено ${payment === 'kaspi' ? 'по Kaspi' : 'наличными'}, ₸`} error={local.paid ?? s.fields.paid}>
+              {(c) => <NumberInput {...c} value={paidText} onChange={setPaidText} className={bigInput} />}
+            </Field>
+          )}
+          {!full && diff < 0 && <p className="text-sm text-muted">Остаток {money(-diff)} — {WORKSHOP_PAYMENT_LABELS.later.toLocaleLowerCase('ru')}.</p>}
+          {!full && diff > 0 && <p className="text-sm text-muted">Сверх отпуска {money(diff)} — в счёт долга реализатора.</p>}
+        </>
+      )}
     </Frame>
   );
 }
@@ -660,7 +712,7 @@ export function CloseDialog(p: ShiftDialogProps) {
       <div className="grid gap-2">
         {line('Продано на', money(released))}
         {line('Оплачено', money(released - p.shift.totals.unpaid))}
-        {line('В долг', money(p.shift.totals.unpaid), 'Долг и оплаты — во вкладке «Расчёты»')}
+        {line(WORKSHOP_PAYMENT_LABELS.later, money(p.shift.totals.unpaid), 'Долг и оплаты — во вкладке «Расчёты»')}
       </div>
       <div className="grid gap-2 rounded-xl bg-field p-4 text-sm">
         <p className="font-semibold">Только на складе и в отчёте</p>

@@ -56,13 +56,26 @@ describe('поля смены', () => {
     ];
     const line = (key: number, productId: number | null, text: string) => ({ key, productId, text });
     const lines = [line(0, 1, '100'), line(1, null, '')];
-    expect(buildRelease(lines, rows, 'later', ' Машина 1 ')).toEqual({ ok: true, value: { kind: 'release', who: 'Машина 1', payment: 'later', lines: [{ itemId: 1, qty: 100_000 }] }, errors: {} });
+    expect(buildRelease(lines, rows, 'later', ' Машина 1 ')).toEqual({ ok: true, value: { kind: 'release', who: 'Машина 1', payment: 'later', paid: null, lines: [{ itemId: 1, qty: 100_000 }] }, errors: {} });
     expect(releaseTotal([...lines, line(2, 2, '40')], rows)).toBe(9_400_000);
     expect(buildRelease([line(5, 1, '117')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '5.qty': 'Остаток 116' } });
     expect(buildRelease([line(5, 1, '1,5')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '5.qty': 'Пачки — целым числом' } });
     expect(buildRelease([line(5, null, '3'), line(6, 1, '')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '5.item': 'Выберите изделие', '6.qty': 'Введите число пачек' } });
     expect(buildRelease([line(5, 1, '1'), line(6, 1, '2')], rows, 'kaspi', '')).toMatchObject({ ok: false, errors: { '6.item': 'Изделие уже выбрано' } });
     expect(buildRelease([], rows, 'kaspi', '')).toMatchObject({ ok: false, error: 'Укажите, сколько пачек забрали' });
+  });
+
+  it('отпуск «оплачено сразу»: полностью — без суммы; сколько дали — меньше или больше; ровно сумма — как полностью', () => {
+    const rows = [{ productId: 1, left: 116_000 }];
+    const lines = [{ key: 0, productId: 1, text: '20' }];
+    const paid = (text: string, full = false) => buildRelease(lines, rows, 'cash', '', { full, text, total: 1_400_000 });
+    expect(paid('', true)).toMatchObject({ ok: true, value: { payment: 'cash', paid: null } });
+    expect(paid('10 000')).toMatchObject({ ok: true, value: { paid: 1_000_000 } });
+    expect(paid('20000,50')).toMatchObject({ ok: true, value: { paid: 2_000_050 } });
+    expect(paid('14 000')).toMatchObject({ ok: true, value: { paid: null } });
+    expect(paid('0')).toMatchObject({ ok: false, errors: { paid: 'Ничего не дали — выберите «В долг (реализатор)»' } });
+    expect(paid('')).toMatchObject({ ok: false, errors: { paid: 'Введите сумму' } });
+    expect(buildRelease(lines, rows, 'later', '', { full: false, text: '5', total: 1_400_000 })).toMatchObject({ ok: true, value: { payment: 'later', paid: null } });
   });
 
   it('замес: шаблон строками; мешки меняют только нетронутые; пустые не входят; стоимость по закупу', () => {

@@ -25,6 +25,18 @@ describe('смена: открытие', () => {
     expect((await w.get(`${w.ws}/${w.pid}/shifts`)).shifts).toHaveLength(1);
   });
 
+  it('дату выбирают при открытии: прошлый день — можно, позже завтрашнего — нет', async () => {
+    w = await workshopWorld('2026-11-23T06:00:00.000Z');
+    const late = await w.h.req('POST', `${w.ws}/${w.pid}/shifts`, { labelDate: '2026-11-25' });
+    expect(late.statusCode).toBe(400);
+    expect(late.json().error.fields).toEqual({ labelDate: 'Не позже завтрашнего дня' });
+    const ok = await w.h.req('POST', `${w.ws}/${w.pid}/shifts`, { labelDate: '2026-11-20' });
+    expect(ok.json().shift).toMatchObject({ labelDate: '2026-11-20' });
+    const url = `${w.ws}/${w.pid}/shifts/${ok.json().shift.id}`;
+    expect((await w.h.req('PATCH', url, { version: 1, labelDate: '2026-11-25' })).statusCode).toBe(400);
+    expect((await w.h.req('PATCH', url, { version: 1, labelDate: '2026-11-24' })).json().shift).toMatchObject({ labelDate: '2026-11-24' });
+  });
+
   it('два параллельных открытия — одна смена', async () => {
     w = await workshopWorld();
     const all = await Promise.all([1, 2, 3].map(() => w.h.req('POST', `${w.ws}/${w.pid}/shifts`, {})));

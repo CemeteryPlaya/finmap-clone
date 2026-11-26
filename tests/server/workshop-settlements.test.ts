@@ -186,6 +186,37 @@ describe('оплата отпуска', () => {
     expect(await report()).toMatchObject({ debt: 0, rows: [], unpaid: [] });
   });
 
+  it('«оплачено сразу» не всю сумму: доход — сколько дали, остаток отпуска — в долг; правка суммы меняет доход', async () => {
+    const s = await baked();
+    const sell = (body: object) => w.h.req('POST', `${s.url}/moves`, { kind: 'release', who: 'Машина 1', lines: [{ itemId: w.bread, qty: 20 * Q }], ...body });
+    expect((await sell({ payment: 'cash', paid: 0 })).statusCode).toBe(400);
+    const ok = await sell({ payment: 'cash', paid: 10_000 * T });
+    expect(ok.statusCode, ok.body).toBe(201);
+    const id = ok.json().shift.moves[0].id;
+    expect(await ops()).toMatchObject([{ amount: 10_000 * T, account: 'Касса Лепёшечный' }]);
+    expect((await w.shift(s.url)).moves[0]).toMatchObject({ payment: 'cash', paidAtOnce: 10_000 * T, rest: 4_000 * T, total: 14_000 * T });
+    expect((await report()).debt).toBe(4_000 * T);
+    // ровно сумма отпуска — без поля
+    await w.h.req('PATCH', `${s.url}/moves/${id}`, { kind: 'release', payment: 'kaspi', who: 'Машина 1', lines: [{ itemId: w.bread, qty: 20 * Q }] });
+    expect(await ops()).toMatchObject([{ amount: 14_000 * T, account: 'Kaspi Лепёшечный' }]);
+    expect((await w.shift(s.url)).moves[0]).toMatchObject({ paidAtOnce: 14_000 * T, rest: 0 });
+    // «в долг» — сумма оплаты не нужна
+    await w.h.req('PATCH', `${s.url}/moves/${id}`, { kind: 'release', payment: 'later', paid: 5_000 * T, who: 'Машина 1', lines: [{ itemId: w.bread, qty: 20 * Q }] });
+    expect(await ops()).toEqual([]);
+    expect((await w.shift(s.url)).moves[0]).toMatchObject({ payment: 'later', paidAtOnce: 0, rest: 14_000 * T });
+  });
+
+  it('«оплачено сразу» больше суммы: отпуск оплачен, лишнее гасит долг — сначала этой точки, потом старые смены', async () => {
+    const { a, b } = await twoShifts();
+    // 23.11: А 70 000, Б 35 000; 24.11: А 56 000. Б платит за новый отпуск 14 000 и сверху 40 000
+    const id = await release(b.url, 20, 'Б', 'cash');
+    await w.h.req('PATCH', `${b.url}/moves/${id}`, { kind: 'release', payment: 'cash', paid: 54_000 * T, who: 'Б', lines: [{ itemId: w.bread, qty: 20 * Q }] });
+    expect(await ops()).toMatchObject([{ amount: 54_000 * T }]);
+    expect((await w.shift(b.url)).moves.map((m: any) => m.rest)).toEqual([56_000 * T, 0]);
+    expect((await w.shift(a.url)).moves.map((m: any) => m.rest)).toEqual([65_000 * T, 0]);
+    expect((await report()).debt).toBe((70_000 + 35_000 + 56_000 + 14_000 - 54_000) * T);
+  });
+
   it('оплату «сразу» удалили в «Расчётах» — отпуск в долг', async () => {
     const s = await baked();
     await release(s.url, 20, 'А', 'kaspi');

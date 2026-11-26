@@ -9,6 +9,7 @@ import { STOCK_ITEM_NAME_MAX, STOCK_LINE_AMOUNT_MAX } from './stock';
 
 /** Тела запросов «Производства» (спецификация 2026-11-24-workshop): деньги — тиыны, количество и мешки — тысячные. */
 const id = z.number().int().positive();
+const positiveMoney = z.number().int('Сумма — целое число').min(1, 'Больше нуля').max(STOCK_LINE_AMOUNT_MAX, 'Слишком большая сумма');
 const money = z.number().int('Сумма — целое число').min(0, 'Не меньше нуля').max(STOCK_LINE_AMOUNT_MAX, 'Слишком большая сумма');
 const positiveQty = z.number().int('Неверное количество').min(1, 'Больше нуля').max(QTY_MAX, 'Слишком большое количество');
 const qty = z.number().int('Неверное количество').min(0, 'Не меньше нуля').max(QTY_MAX, 'Слишком большое количество');
@@ -105,11 +106,18 @@ const moveLines = z
 
 export const WORKSHOP_PAYMENTS = ['kaspi', 'cash', 'later'] as const;
 export type WorkshopPayment = (typeof WORKSHOP_PAYMENTS)[number];
-export const WORKSHOP_PAYMENT_LABELS: Record<WorkshopPayment, string> = { kaspi: 'Kaspi', cash: 'Наличные', later: 'В долг' };
+export const WORKSHOP_PAYMENT_LABELS: Record<WorkshopPayment, string> = { kaspi: 'Kaspi', cash: 'Наличные', later: 'В долг (реализатор)' };
 export const WORKSHOP_RETURN_LABELS = { unsold: 'Не продано', defect: 'Брак' } as const;
 
 export const workshopMoveSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('release'), who: note(100).default(null), payment: z.enum(WORKSHOP_PAYMENTS, { message: 'Выберите оплату' }), lines: moveLines }),
+  z.object({
+    kind: z.literal('release'),
+    who: note(100).default(null),
+    payment: z.enum(WORKSHOP_PAYMENTS, { message: 'Выберите оплату' }),
+    /** Оплачено сразу: сколько дали; null — ровно сумма отпуска. При «в долг» не учитывается. */
+    paid: positiveMoney.nullable().default(null),
+    lines: moveLines,
+  }),
   z.object({ kind: z.literal('return'), productId: id, returnedQty: positiveQty, replacedQty: qty, reason: z.enum(['unsold', 'defect']), who: note(100).default(null) }),
   z.object({ kind: z.literal('internal'), who: note(100).default(null), lines: moveLines }),
 ]);
@@ -122,7 +130,6 @@ export const workshopCloseSchema = z.object({
 export const workshopVersionSchema = z.object({ version });
 
 // ---- расчёты с реализатором (спецификация 2026-11-24-workshop-settlements)
-const positiveMoney = z.number().int('Сумма — целое число').min(1, 'Больше нуля').max(STOCK_LINE_AMOUNT_MAX, 'Слишком большая сумма');
 export const WORKSHOP_METHODS = ['kaspi', 'cash'] as const;
 export type WorkshopMethod = (typeof WORKSHOP_METHODS)[number];
 export const WORKSHOP_PAYMENT_SHIFTS_MAX = 100;

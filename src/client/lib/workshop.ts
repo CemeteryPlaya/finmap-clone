@@ -204,8 +204,29 @@ export interface ReleaseLine {
 }
 
 /** Тело отпуска из строк «изделие и пачки»: пустые строки не входят; ошибки — `{key}.item` и `{key}.qty`. */
-export function buildRelease(lines: readonly ReleaseLine[], rows: readonly Pick<ShiftRowDto, 'productId' | 'left'>[], payment: WorkshopPayment, who: string): Parsed<WorkshopMoveInput> & { errors: Record<string, string> } {
+/** Оплачено сразу: полностью или сколько дали (поле суммы), `total` — сумма отпуска. */
+export interface ReleasePaid {
+  full: boolean;
+  text: string;
+  total: number;
+}
+
+export function buildRelease(
+  lines: readonly ReleaseLine[],
+  rows: readonly Pick<ShiftRowDto, 'productId' | 'left'>[],
+  payment: WorkshopPayment,
+  who: string,
+  paidAtOnce: ReleasePaid = { full: true, text: '', total: 0 },
+): Parsed<WorkshopMoveInput> & { errors: Record<string, string> } {
   const errors: Record<string, string> = {};
+  let paid: number | null = null;
+  if (payment !== 'later' && !paidAtOnce.full) {
+    const p = parseMoney(paidAtOnce.text);
+    if (!p.ok) errors.paid = p.error;
+    else if (paidAtOnce.text.trim() === '') errors.paid = 'Введите сумму';
+    else if (p.value === 0) errors.paid = 'Ничего не дали — выберите «В долг (реализатор)»';
+    else if (p.value !== Math.round(paidAtOnce.total)) paid = p.value;
+  }
   const out: { itemId: number; qty: number }[] = [];
   for (const l of lines) {
     if (l.productId === null && l.text.trim() === '') continue;
@@ -221,7 +242,7 @@ export function buildRelease(lines: readonly ReleaseLine[], rows: readonly Pick<
   }
   if (Object.keys(errors).length > 0) return { ok: false, error: 'Проверьте строки', errors };
   if (out.length === 0) return { ok: false, error: 'Укажите, сколько пачек забрали', errors };
-  return { ok: true, value: { kind: 'release', who: who.trim() || null, payment, lines: out }, errors };
+  return { ok: true, value: { kind: 'release', who: who.trim() || null, payment, paid, lines: out }, errors };
 }
 
 /** Сумма отпуска по ценам строк: неверные поля не считаются. */

@@ -98,6 +98,12 @@ test('производство: цех → закуп → изделие → з�
   // смена: замес — шаблон встал сам, мешки подставили муку, её поправили и добавили соль
   await nav.getByRole('link', { name: 'Смена' }).click();
   await page.getByRole('button', { name: 'Открыть смену' }).click();
+  // дата смены уточняется при открытии
+  const opening = page.getByRole('dialog', { name: 'Открыть смену' });
+  await expect(opening.getByRole('button', { name: /^Дата смены: \d{2}\.\d{2}\.\d{4}$/ })).toBeVisible();
+  await opening.getByRole('button', { name: 'Открыть смену' }).click();
+  await expect(opening).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Изменить дату' })).toBeVisible();
   await page.getByRole('button', { name: '+ Замес' }).click();
   const batch = page.getByRole('dialog', { name: 'Новый замес' });
   await expect(batch.getByLabel('Материал 1', { exact: true })).toHaveValue(/\d+/);
@@ -147,7 +153,7 @@ test('производство: цех → закуп → изделие → з�
   await expect(release).toContainText('70 000');
   await release.getByRole('button', { name: 'Отпустить' }).click();
   await expect(release).toBeHidden();
-  await expect(page.getByRole('region', { name: 'Отпуск и возврат' })).toContainText('в долг');
+  await expect(page.getByRole('region', { name: 'Отпуск и возврат' })).toContainText('в долг (реализатор)');
 
   await page.getByRole('button', { name: 'Возврат', exact: true }).click();
   const back = page.getByRole('dialog', { name: 'Возврат' });
@@ -290,6 +296,7 @@ test('производство на телефоне: вкладка внизу,
   await page.reload();
   await page.getByRole('navigation', { name: 'Разделы', exact: true }).getByRole('link', { name: 'Производство' }).click();
   await page.getByRole('button', { name: 'Открыть смену' }).click();
+  await page.getByRole('dialog', { name: 'Открыть смену' }).getByRole('button', { name: 'Открыть смену' }).click();
   await page.getByRole('button', { name: '+ Замес' }).click();
   const batch = page.getByRole('dialog', { name: 'Новый замес' });
   // 120 кг — муки не хватит: замес записан, предупреждение на экране
@@ -306,9 +313,19 @@ test('производство на телефоне: вкладка внизу,
   await page.getByRole('button', { name: '+ Отпуск' }).click();
   const release = page.getByRole('dialog', { name: 'Новый отпуск' });
   await release.getByLabel('Пачек').fill('10');
+  // водитель дал наличными не всю сумму: флажок снят — в поле сумма к оплате, её поправили
+  await release.getByText('Наличные', { exact: true }).click();
+  await expect(release).toContainText('К оплате');
+  await release.getByLabel('Оплачено полностью').uncheck();
+  const got = release.getByLabel('Получено наличными, ₸');
+  await expect(got).toHaveValue('15000');
+  await got.fill('10000');
+  await expect(release).toContainText('Остаток 5 000');
   await release.getByRole('button', { name: 'Отпустить' }).click();
   await expect(release).toBeHidden();
   const moves = page.getByRole('region', { name: 'Отпуск и возврат' });
+  await expect(moves).toContainText('Наличные 10 000');
+  await expect(moves).toContainText('осталось 5 000');
   await expect(moves).toContainText('Не оплачено');
   await moves.getByRole('button', { name: 'Оплачено: Kaspi' }).click();
   await expect(moves).not.toContainText('Не оплачено');

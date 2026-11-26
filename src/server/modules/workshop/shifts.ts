@@ -3,7 +3,7 @@ import { materialsCost, overheadOf, recipeQty, splitWage, taxOf, wageOf, type Co
 import { deviationBp, labelDate, normOf, outOfTolerance } from '../../../shared/workshop/shift';
 import { isWholeUnit, QTY_SCALE, type StockUnit } from '../../../shared/stock-qty';
 import type { WorkshopBatchInput, WorkshopOutputInput } from '../../../shared/schemas/workshop';
-import { todayInTimezone } from '../../../shared/dates';
+import { addDays, todayInTimezone } from '../../../shared/dates';
 import type { BatchLineDto, MoveDto, ShiftDto, ShiftListItem, ShiftRowDto, ShortageDto } from '../../../shared/workshop/types';
 import type { Db, Executor } from '../../db/client';
 import { first } from '../../db/raw';
@@ -69,6 +69,7 @@ export function createWorkshopShifts(d: { db: Db; audit: AuditService; docs: Sto
         who: m.who,
         payment: m.payment,
         rest: m.kind === 'release' ? restOfMove(ledger, m.id) : 0,
+        paidAtOnce: m.payment === 'kaspi' || m.payment === 'cash' ? ledger.payments.reduce((s, p) => s + (p.kind === 'payment' && p.moveId === m.id ? p.amount : 0), 0) : 0,
         productId: m.productId,
         returnedQty: m.returnedQty,
         reason: m.reason,
@@ -316,6 +317,11 @@ export function createWorkshopShifts(d: { db: Db; audit: AuditService; docs: Sto
     );
   }
 
+  /** Дата смены — не позже завтрашнего дня: ночная смена после полудня уже идёт завтрашней датой. */
+  function assertLabelDate(date: string): void {
+    if (date > addDays(today(), 1)) throw new AppError(400, 'VALIDATION', 'Проверьте заполнение полей', { labelDate: 'Не позже завтрашнего дня' });
+  }
+
   const svc: WorkshopShiftsService = {
     async list(companyId, projectId, limit) {
       await requireWorkshop(db, companyId, projectId);
@@ -339,6 +345,7 @@ export function createWorkshopShifts(d: { db: Db; audit: AuditService; docs: Sto
         async (tx, record) => {
           const workshop = await requireWorkshop(tx, companyId, projectId, { writable: true });
           if (await openShiftOf(tx, projectId)) throw new AppError(422, 'SHIFT_OPEN', 'Смена этого цеха уже открыта');
+          if (input.labelDate) assertLabelDate(input.labelDate);
           const t = now();
           const [row] = await tx
             .insert(workshopShifts)
@@ -355,6 +362,7 @@ export function createWorkshopShifts(d: { db: Db; audit: AuditService; docs: Sto
       const out = await change(companyId, projectId, shiftId, userId, async (tx, _w, shift) => {
         if (shift.version !== input.version) throw new AppError(409, 'VERSION_CONFLICT', 'Смена изменена другим пользователем');
         if (shift.labelDate === input.labelDate) return { result: null, diff: null };
+        assertLabelDate(input.labelDate);
         await tx.update(workshopShifts).set({ labelDate: input.labelDate, version: shift.version + 1 }).where(eq(workshopShifts.id, shiftId));
         return { result: null, diff: { before: { date: shift.labelDate }, after: { date: input.labelDate } } };
       });

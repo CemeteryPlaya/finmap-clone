@@ -26,8 +26,11 @@ export interface WorkshopPaymentsService {
   add(companyId: number, projectId: number, input: WorkshopPaymentInput, userId: number): Promise<void>;
   edit(companyId: number, projectId: number, id: number, input: WorkshopPaymentInput, version: number, userId: number): Promise<void>;
   remove(companyId: number, projectId: number, id: number, userId: number): Promise<void>;
-  /** Внутри транзакции отпуска: «оплачено сразу» на недостающую сумму отпуска. */
-  payMove(tx: Executor, companyId: number, workshop: Workshop, move: { id: number; shiftId: number; who: string | null; total: number }, method: WorkshopMethod, userId: number): Promise<void>;
+  /**
+   * Внутри транзакции отпуска: «оплачено сразу» — `paid` (сколько дали) или недостающая сумма отпуска. Меньше — остаток отпуска
+   * в долг, больше — лишнее гасит долг: сначала этой точки, потом старые смены.
+   */
+  payMove(tx: Executor, companyId: number, workshop: Workshop, move: { id: number; shiftId: number; who: string | null; total: number }, method: WorkshopMethod, paid: number | null, userId: number): Promise<void>;
   /** Внутри транзакции отпуска: снять оплаты «сразу» этого отпуска. */
   dropOfMove(tx: Executor, companyId: number, moveId: number, userId: number): Promise<void>;
   /** Внутри транзакции: отпуск удаляют, его отдельная оплата остаётся оплатой смены. */
@@ -80,7 +83,8 @@ export function createWorkshopPayments(d: { db: Db; audit: AuditService; operati
     if (shiftIds.length > 0) await tx.insert(workshopPaymentShifts).values(shiftIds.map((shiftId) => ({ paymentId, shiftId })));
   }
 
-  async function createMoney(tx: Executor, companyId: number, workshop: Workshop, input: Money, userId: number): Promise<number> {
+  /** `links` — смены, к которым отнесена оплата; по умолчанию — смены из ввода (они же в комментарии). */
+  async function createMoney(tx: Executor, companyId: number, workshop: Workshop, input: Money, userId: number, links: readonly number[] = input.shiftIds): Promise<number> {
     const { accountId, categoryId } = await target(tx, companyId, workshop, input.method);
     const op = await ops.create(
       companyId,
@@ -104,7 +108,7 @@ export function createWorkshopPayments(d: { db: Db; audit: AuditService; operati
       .insert(workshopPayments)
       .values({ projectId: workshop.projectId, kind: 'payment', operationId: op.id, method: input.method, who: input.who, moveId: input.moveId, comment: input.comment, createdBy: userId, createdAt: now().toISOString() })
       .returning({ id: workshopPayments.id });
-    await writeShifts(tx, row!.id, input.shiftIds);
+    await writeShifts(tx, row!.id, links);
     return row!.id;
   }
 
@@ -215,12 +219,13 @@ export function createWorkshopPayments(d: { db: Db; audit: AuditService; operati
       });
     },
 
-    async payMove(tx, companyId, workshop, move, method, userId) {
+    async payMove(tx, companyId, workshop, move, method, paid, userId) {
       const own = new Set((await ofMove(tx, move.id)).map((p) => p.id));
-      const paid = (await loadLedger(tx, workshop.projectId, d.timezone)).payments.reduce((s, p) => s + (own.has(p.id) ? p.amount : 0), 0);
-      const amount = move.total - paid;
+      const before = (await loadLedger(tx, workshop.projectId, d.timezone)).payments.reduce((s, p) => s + (own.has(p.id) ? p.amount : 0), 0);
+      const amount = paid ?? move.total - before;
       if (amount <= 0) return;
-      await createMoney(tx, companyId, workshop, { kind: 'payment', date: today(), amount, method, who: move.who, shiftIds: [move.shiftId], moveId: move.id, comment: null }, userId);
+      // смена — только в комментарии: лишнее идёт в долг точки и старые смены, а не другим точкам этой смены
+      await createMoney(tx, companyId, workshop, { kind: 'payment', date: today(), amount, method, who: move.who, shiftIds: [move.shiftId], moveId: move.id, comment: null }, userId, []);
     },
 
     async dropOfMove(tx, companyId, moveId, userId) {

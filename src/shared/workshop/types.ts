@@ -125,6 +125,8 @@ export interface MoveDto {
   payment: WorkshopPayment | null;
   /** Отпуск: сколько ещё не оплачено (распределение «Расчётов»). */
   rest: number;
+  /** Отпуск «оплачено сразу»: сколько дали (может быть меньше или больше суммы); иначе 0. */
+  paidAtOnce: number;
   productId: number | null;
   returnedQty: number | null;
   reason: string | null;

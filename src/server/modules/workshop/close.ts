@@ -92,10 +92,10 @@ export function createWorkshopClose(d: {
 
   const docTotal = async (ex: Executor, docId: number) => Number((await one<{ total: number }>(ex, sql`SELECT COALESCE(SUM(amount), 0) AS total FROM stock_doc_lines WHERE doc_id = ${docId}`))?.total ?? 0);
 
-  /** «Оплачено сразу» — оплата на всю сумму отпуска. */
+  /** «Оплачено сразу» — оплата на сумму, которую дали, или на всю сумму отпуска. */
   async function payAtOnce(tx: Executor, companyId: number, workshop: Workshop, move: { id: number; shiftId: number; who: string | null; docId: number | null }, input: WorkshopMoveInput, userId: number): Promise<void> {
     if (input.kind !== 'release' || input.payment === 'later') return;
-    await payments.payMove(tx, companyId, workshop, { ...move, total: await docTotal(tx, move.docId!) }, input.payment, userId);
+    await payments.payMove(tx, companyId, workshop, { ...move, total: await docTotal(tx, move.docId!) }, input.payment, input.paid, userId);
   }
 
   /** Изменение движений открытой смены одной транзакцией с историей. */

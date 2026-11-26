@@ -8,7 +8,8 @@ import type { BatchDto, MoveDto, OutputEntryDto, ShiftDto, ShiftRowDto } from '.
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { alertClass, btnPrimary, btnSecondary, btnSmall, inputClass, noticeClass } from '../../components/ui';
-import { BatchDialog, batchText, CloseDialog, InternalDialog, OutputDialog, ReleaseDialog, ReturnDialog, WageDialog } from '../../components/workshop/ShiftDialogs';
+import { BatchDialog, batchText, CloseDialog, InternalDialog, OutputDialog, ReleaseDialog, ReturnDialog, ShiftDateDialog, WageDialog } from '../../components/workshop/ShiftDialogs';
+import { labelDate } from '../../../shared/workshop/shift';
 import { ItemLink, linkClass } from '../../components/workshop/ItemLink';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/query';
@@ -22,7 +23,8 @@ type Open =
   | { kind: 'release'; move: MoveDto | null }
   | { kind: 'return'; move: MoveDto | null }
   | { kind: 'internal'; move: MoveDto | null }
-  | { kind: 'close' };
+  | { kind: 'close' }
+  | { kind: 'date' };
 
 const th = 'px-2 py-2 text-right text-xs font-semibold text-muted';
 const td = 'px-2 py-3 text-right align-top tabular-nums';
@@ -37,25 +39,18 @@ export function ShiftTab() {
   const raw = search.get('shift');
   const known = shifts.data?.find((s) => String(s.id) === raw) ?? shifts.data?.[0];
   const shift = useShift(company.id, workshop.projectId, known?.id ?? null);
-  const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!shifts.data || (known && !shift.data)) return <Pending queries={[shifts, ...(known ? [shift] : [])]} />;
+  const meta = useMeta();
+  const [opening, setOpening] = useState(0);
+  if (!shifts.data || !meta.data || (known && !shift.data)) return <Pending queries={[shifts, meta, ...(known ? [shift] : [])]} />;
 
+  const tz = meta.data.timezone;
   const open = shifts.data.some((s) => s.closedAt === null);
-  const start = async () => {
-    if (opening) return;
-    setOpening(true);
-    setError(null);
-    try {
-      await workshopRequest(company.id, `/${workshop.projectId}/shifts`, 'POST', {});
-      const next = new URLSearchParams(search);
-      next.delete('shift');
-      setSearch(next, { replace: true });
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Ошибка сервера');
-    } finally {
-      setOpening(false);
-    }
+  // закрыть сразу: пока грузится новая смена, страница перерисуется и окно открылось бы заново
+  const opened = () => {
+    setOpening(0);
+    const next = new URLSearchParams(search);
+    next.delete('shift');
+    setSearch(next, { replace: true });
   };
   const pick = (id: string) => {
     const next = new URLSearchParams(search);
@@ -78,15 +73,22 @@ export function ShiftTab() {
           </select>
         )}
         {!open && !readOnly && (
-          <button type="button" disabled={opening} onClick={() => void start()} className={`${btnPrimary} min-h-11`}>
+          <button type="button" aria-haspopup="dialog" onClick={() => setOpening((k) => k + 1)} className={`${btnPrimary} min-h-11`}>
             Открыть смену
           </button>
         )}
       </div>
-      {error && (
-        <p role="alert" className={alertClass}>
-          {error}
-        </p>
+      {opening > 0 && (
+        <ShiftDateDialog
+          key={opening}
+          company={company}
+          workshopId={workshop.projectId}
+          shift={null}
+          initial={labelDate(new Date(), tz)}
+          today={todayInTimezone(tz, new Date())}
+          onClose={() => setOpening(0)}
+          onDone={opened}
+        />
       )}
       {!shift.data && <p className={noticeClass}>Смен пока не было. Откройте смену, чтобы записывать замесы, выход и отпуск.</p>}
       {shift.data && <ShiftView key={shift.data.id} shift={shift.data} />}
@@ -157,6 +159,11 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
             {shift.closedAt && `; закрыта ${formatDateTime(shift.closedAt, tz)}, ${shift.closedByName}`}
           </span>
         </p>
+        {editable && (
+          <button type="button" aria-haspopup="dialog" onClick={() => show({ kind: 'date' })} className={`${btnSecondary} min-h-11`}>
+            Изменить дату
+          </button>
+        )}
         {editable && (
           <button type="button" aria-haspopup="dialog" onClick={() => show({ kind: 'close' })} className={`${btnPrimary} ml-auto min-h-11`}>
             Закрыть смену
@@ -422,6 +429,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
       {open?.kind === 'return' && <ReturnDialog key={open.key} {...common} move={open.move} />}
       {open?.kind === 'internal' && <InternalDialog key={open.key} {...common} move={open.move} materials={materials.data} />}
       {open?.kind === 'close' && <CloseDialog key={open.key} {...common} />}
+      {open?.kind === 'date' && <ShiftDateDialog key={open.key} {...common} initial={shift.labelDate} today={today} />}
       <ConfirmDialog
         open={confirmReopen}
         title="Открыть смену заново?"
@@ -438,11 +446,13 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
 }
 
 type Money = (v: number) => string;
-/** Оплата отпуска: «Kaspi», «в долг», «осталось 12 000 ₸», «оплачено». */
+/** Оплата отпуска: «Kaspi», «Наличные 20 000 ₸», «в долг (реализатор)», «Наличные 10 000 ₸, осталось 4 000 ₸», «оплачено». */
 function payText(m: MoveDto, money: Money): string {
   if (m.kind !== 'release') return '';
-  if (m.rest === 0) return m.payment === 'kaspi' || m.payment === 'cash' ? WORKSHOP_PAYMENT_LABELS[m.payment] : 'оплачено';
-  return m.rest === m.total ? 'в долг' : `осталось ${money(m.rest)}`;
+  const atOnce = m.payment === 'kaspi' || m.payment === 'cash' ? WORKSHOP_PAYMENT_LABELS[m.payment] + (m.paidAtOnce === m.total ? '' : ` ${money(m.paidAtOnce)}`) : null;
+  if (m.rest === 0) return atOnce ?? 'оплачено';
+  if (m.rest === m.total) return WORKSHOP_PAYMENT_LABELS.later.toLocaleLowerCase('ru');
+  return `${atOnce ? `${atOnce}, ` : ''}осталось ${money(m.rest)}`;
 }
 const lineQty = (l: Pick<MoveDto['lines'][number], 'qty' | 'unit'>) => `${formatQty(l.qty)}${l.unit === 'pack' ? '' : ` ${UNIT_LABELS[l.unit]}`}`;
 const returnText = (m: MoveDto) => `вернули ${formatQty(m.returnedQty ?? 0)}, выдали ${formatQty(m.lines[0]?.qty ?? 0)}`;
