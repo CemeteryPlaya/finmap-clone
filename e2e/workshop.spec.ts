@@ -57,6 +57,16 @@ test('производство: цех → закуп → изделие → з�
   await expect(page.getByRole('heading', { level: 1, name: 'Производство' })).toBeVisible();
   await expect(page.getByText('Смен пока не было')).toBeVisible();
 
+  // настройки цеха — в меню ⚙, а не кнопкой на каждой вкладке
+  await expect(page.getByRole('main').getByRole('button', { name: 'Настройки цеха' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByRole('link', { name: 'Настройки цеха' }).click();
+  const shopSettings = page.getByRole('dialog', { name: 'Настройки цеха «Лепёшечный»' });
+  await expect(shopSettings.getByLabel('Реализатор')).toBeVisible();
+  await shopSettings.getByRole('button', { name: 'Отмена' }).click();
+  await expect(shopSettings).toBeHidden();
+  await expect(page).not.toHaveURL(/settings=1/);
+
   const { workshops } = await (await page.request.get(`/api/v1/companies/${cid}/workshops`)).json();
   await buy(page, cid, workshops[0].warehouseId, [['Мука', 'kg', 1_000_000, 22_000_000]]);
 
@@ -104,6 +114,9 @@ test('производство: цех → закуп → изделие → з�
   await opening.getByRole('button', { name: 'Открыть смену' }).click();
   await expect(opening).toBeHidden();
   await expect(page.getByRole('button', { name: 'Изменить дату' })).toBeVisible();
+  // пустая смена: ни строк изделий без движения, ни нулевых итогов
+  await expect(page.getByRole('table', { name: 'Изделия смены' })).toHaveCount(0);
+  await expect(page.getByText('Материалов списано со склада')).toHaveCount(0);
   await page.getByRole('button', { name: '+ Замес' }).click();
   const batch = page.getByRole('dialog', { name: 'Новый замес' });
   await expect(batch.getByLabel('Материал 1', { exact: true })).toHaveValue(/\d+/);
@@ -264,11 +277,10 @@ test('производство: цех → закуп → изделие → з�
   await prices.getByRole('button', { name: 'Закрыть', exact: true }).last().click();
   await expect(page).toHaveURL(/workshop\/balance/);
 
-  // закуп: новая цена видна в истории
+  // закуп: сразу поступления, без списка последних цен (цена — в «Остатках»)
   await nav.getByRole('link', { name: 'Закуп' }).click();
-  await page.getByRole('button', { name: /Мука/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Мука: история закупа' })).toContainText('220');
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('list', { name: 'Поступления' })).toContainText('Без поставщика');
+  await expect(page.getByRole('heading', { name: 'Последние цены' })).toHaveCount(0);
 
   // заявка на завтра
   await nav.getByRole('link', { name: 'Заявки' }).click();
@@ -326,11 +338,19 @@ test('производство на телефоне: вкладка внизу,
   const moves = page.getByRole('region', { name: 'Отпуск и возврат' });
   await expect(moves).toContainText('Наличные 10 000');
   await expect(moves).toContainText('осталось 5 000');
+  // состав отпуска — сводкой; долг гасят в «Расчётах», в смене кнопок оплаты нет
+  await expect(moves).toContainText('1 изделие, 10 пачек');
   await expect(moves).toContainText('Не оплачено');
-  await moves.getByRole('button', { name: 'Оплачено: Kaspi' }).click();
-  await expect(moves).not.toContainText('Не оплачено');
-  await page.getByRole('navigation', { name: 'Разделы производства' }).getByRole('link', { name: 'Расчёты' }).click();
-  await expect(page.getByRole('region', { name: 'Долг сейчас' })).toContainText('Все смены оплачены');
+  await expect(moves.getByRole('button', { name: /^Оплачено:/ })).toHaveCount(0);
+  await moves.getByRole('link', { name: 'Расчёты' }).click();
+  const debt = page.getByRole('region', { name: 'Долг сейчас' });
+  await expect(debt).toContainText('5 000');
+  await debt.getByRole('button', { name: '+ Оплата' }).click();
+  const pay = page.getByRole('dialog', { name: 'Новая оплата' });
+  await pay.getByLabel('Сумма, ₸').fill('5000');
+  await pay.getByRole('button', { name: 'Записать' }).click();
+  await expect(pay).toBeHidden();
+  await expect(debt).toContainText('Все смены оплачены');
   // страница не шире экрана
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await ctx.close();

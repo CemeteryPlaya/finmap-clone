@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { parseAmount } from '../../shared/money';
 import type { WorkshopMoveInput, WorkshopPayment } from '../../shared/schemas/workshop';
-import { parseQty, QTY_SCALE, qtyInputText, isWholeUnit, type StockUnit } from '../../shared/stock-qty';
+import { formatQty, parseQty, QTY_SCALE, qtyInputText, isWholeUnit, type StockUnit } from '../../shared/stock-qty';
 import { parsePercentToBp } from '../../shared/percent';
 import { materialCost, recipeQty, SHARE_KEYS, targetError, type Overhead, type Shares, type ShareKey } from '../../shared/workshop/cost';
 import type { MaterialDto, OrderDto, OrderPlan, PriceRow, ProductDto, ShiftDto, ShiftListItem, ShiftRowDto, Workshop, WorkshopBalance, WorkshopReport, WorkshopSettlement } from '../../shared/workshop/types';
@@ -20,6 +20,8 @@ export const WORKSHOP_TABS = [
   { path: 'reports', label: 'Отчёты' },
 ] as const;
 export const DEFAULT_WORKSHOP_TAB = 'shift';
+/** `?settings=1` на странице цеха — открыть «Настройки цеха» (пункт меню ⚙). */
+export const WORKSHOP_SETTINGS_PARAM = 'settings';
 
 /** Адрес подвкладки с выбранным цехом: `/c/1/workshop/shift?workshop=3`. */
 export function workshopHref(companyId: number, tab: string, workshop: number | null): string {
@@ -195,6 +197,21 @@ export function packsText(n: number): string {
   const d = k % 10;
   const teen = k % 100 > 10 && k % 100 < 15;
   return !teen && d === 1 ? 'пачка' : !teen && d > 1 && d < 5 ? 'пачки' : 'пачек';
+}
+
+type RowMotion = Pick<ShiftRowDto, 'ordered' | 'opening' | 'batches' | 'output' | 'released' | 'internal' | 'returned' | 'replaced' | 'left' | 'other'>;
+/** Изделия смены, которые есть смысл показывать: с заявкой, остатком, замесом, выходом или движением. */
+export function activeRows<T extends RowMotion>(rows: T[]): T[] {
+  return rows.filter((r) => r.ordered !== 0 || r.opening !== 0 || r.batches > 0 || r.output !== null || r.released !== 0 || r.internal !== 0 || r.returned !== 0 || r.replaced !== 0 || r.left !== 0 || r.other !== 0);
+}
+
+/** Отпуск одной строкой: «6 изделий, 539 пачек». */
+export function releaseSummary(lines: { qty: number }[]): string {
+  const n = lines.length;
+  const d = n % 10;
+  const teen = n % 100 > 10 && n % 100 < 15;
+  const packs = lines.reduce((s, l) => s + l.qty, 0);
+  return `${n} ${!teen && d === 1 ? 'изделие' : !teen && d > 1 && d < 5 ? 'изделия' : 'изделий'}, ${formatQty(packs)} ${packsText(packs)}`;
 }
 
 export interface ReleaseLine {

@@ -1,14 +1,21 @@
 import { useMutation } from '@tanstack/react-query';
 import { useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import { useInstallApp } from '../lib/install-app';
 import { focusHeadingSoon, isPlainLeftClick, pathOf } from '../lib/focus-heading';
 import { queryClient, useMe } from '../lib/query';
 import { ACCOUNT_GROUP_LABEL } from '../lib/settings-sections';
+import { WORKSHOP_SETTINGS_PARAM } from '../lib/workshop';
 import { Drawer } from './Drawer';
 import { GearIcon } from './icons';
 import { headerIconClass } from './ui';
+
+function withSettings(search: string): string {
+  const next = new URLSearchParams(search);
+  next.set(WORKSHOP_SETTINGS_PARAM, '1');
+  return `?${next}`;
+}
 
 const itemClass = 'flex items-center justify-between gap-3 rounded-xl px-3 py-3 text-sm hover:bg-field';
 
@@ -61,6 +68,7 @@ export function SettingsMenuButton({ companyId, companyName }: { companyId: numb
   const navigated = useRef(false);
   const me = useMe();
   const navigate = useNavigate();
+  const location = useLocation();
   const logout = useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
     onSettled: () => {
@@ -112,6 +120,24 @@ export function SettingsMenuButton({ companyId, companyName }: { companyId: numb
           <Group title={`Моя компания: ${companyName}`}>
             {me.data?.user.isAdmin && item(`/c/${companyId}/settings/users`, 'Пользователи')}
             {item(`/c/${companyId}/settings/counterparties`, 'Настройки компании')}
+            {/* на страницах цеха — его настройки: окно открывает сама страница по `?settings=1` */}
+            {location.pathname.startsWith(`/c/${companyId}/workshop/`) && (
+              <Link
+                to={{ pathname: location.pathname, search: withSettings(location.search) }}
+                replace
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  navigated.current = true; // фокус заберёт окно настроек
+                  setOpen(false);
+                }}
+                className={itemClass}
+              >
+                <span>Настройки цеха</span>
+                <span aria-hidden="true" className="text-muted">
+                  ›
+                </span>
+              </Link>
+            )}
           </Group>
         )}
         <div className="border-t border-field pt-3">

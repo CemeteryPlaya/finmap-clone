@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { itemsForWarehouse } from '../../src/client/lib/stock-view';
-import { batchLinesCost, buildBatchLines, buildProduct, buildRelease, deviationText, effectiveWorkshop, packsText, parseBases, parsePacks, parsePercent, priceChange, releaseTotal, rescaleLines, shareText, showStockTab, templateLines, workshopHref, type ProductDraft } from '../../src/client/lib/workshop';
+import { activeRows, batchLinesCost, buildBatchLines, buildProduct, buildRelease, deviationText, effectiveWorkshop, packsText, parseBases, parsePacks, parsePercent, priceChange, releaseSummary, releaseTotal, rescaleLines, shareText, showStockTab, templateLines, workshopHref, type ProductDraft } from '../../src/client/lib/workshop';
 import type { PriceRow, Workshop } from '../../src/shared/workshop/types';
 
 const shop = (projectId: number, archived = false): Workshop => ({
@@ -105,6 +105,27 @@ describe('поля смены', () => {
     expect([1, 2, 5, 11, 21, 104].map((n) => packsText(n * 1000))).toEqual(['пачка', 'пачки', 'пачек', 'пачек', 'пачка', 'пачки']);
     expect([deviationText(-67), deviationText(300), deviationText(2), deviationText(null)]).toEqual(['−0,7 %', '+3 %', '0 %', '']);
     expect([shareText(5593), shareText(-120), shareText(null)]).toEqual(['55,9 %', '−1,2 %', '—']);
+  });
+
+  it('изделия смены: без заявки и движения не показываются; заявка, остаток, замес, выход, отпуск — показываются', () => {
+    const base = { ordered: 0, opening: 0, batches: 0, output: null, released: 0, internal: 0, returned: 0, replaced: 0, left: 0, other: 0 };
+    const rows = [
+      { ...base, productId: 1 },
+      { ...base, productId: 2, ordered: 5_000 },
+      { ...base, productId: 3, opening: 2_000, left: 2_000 },
+      { ...base, productId: 4, batches: 1 },
+      { ...base, productId: 5, output: 0 },
+      { ...base, productId: 6, released: 1_000, left: -1_000 },
+      { ...base, productId: 7, other: 3_000, left: 3_000 },
+    ];
+    expect(activeRows(rows).map((r) => r.productId)).toEqual([2, 3, 4, 5, 6, 7]);
+  });
+
+  it('состав отпуска одной строкой: изделий и пачек', () => {
+    const line = (qty: number) => ({ qty, unit: 'pack' as const });
+    expect(releaseSummary([line(6_000), line(26_000), line(117_000), line(211_000), line(91_000), line(88_000)])).toBe('6 изделий, 539 пачек');
+    expect(releaseSummary([line(1_000)])).toBe('1 изделие, 1 пачка');
+    expect(releaseSummary([line(10_000), line(12_000)])).toBe('2 изделия, 22 пачки');
   });
 
   it('изменение цены закупа — к прошлому закупу', () => {

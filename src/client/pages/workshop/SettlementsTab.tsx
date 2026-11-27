@@ -7,6 +7,7 @@ import { DEBT_STEPS, groupDebt, type DebtStep } from '../../../shared/workshop/s
 import type { SettlementRow, UnpaidShift, WorkshopSettlement } from '../../../shared/workshop/types';
 import { ExcelLink } from '../../components/analytics/ReportParts';
 import { DateField } from '../../components/DateField';
+import { HelpButton } from '../../components/HelpButton';
 import { Pending, StaleNotice } from '../../components/QueryState';
 import { btnPrimary, btnSecondary, btnSmall, noticeClass } from '../../components/ui';
 import { linkClass } from '../../components/workshop/ItemLink';
@@ -232,7 +233,12 @@ function Points({ data, money, onPay }: { data: WorkshopSettlement; money: Money
   const sum = (f: (p: WorkshopSettlement['points'][number]) => number) => data.points.reduce((s, p) => s + f(p), 0);
   return (
     <section aria-labelledby="points-title">
-      <Title id="points-title">По точкам</Title>
+      <div className="mb-2 flex items-center gap-2">
+        <h2 id="points-title" className="text-lg font-semibold">
+          По точкам
+        </h2>
+        <HelpButton about="По точкам" text="Общие оплаты без имени закрывают старые отпуски всех точек по порядку. Чтобы видеть, кто сколько сдал, указывайте точку в оплате." />
+      </div>
       <ul aria-label="По точкам" className="grid gap-2 md:hidden">
         {data.points.map((p, i) => (
           <li key={i} className="rounded-2xl bg-field p-4">
@@ -308,14 +314,14 @@ function Points({ data, money, onPay }: { data: WorkshopSettlement; money: Money
           </tfoot>
         </table>
       </div>
-      <p className="mt-2 text-sm text-muted">Общие оплаты без имени закрывают старые отпуски всех точек по порядку. Чтобы видеть, кто сколько сдал, указывайте точку в оплате.</p>
     </section>
   );
 }
 
 /** Долг во времени: поставки, оплаты и долг на конец дня, недели или месяца. */
 function Timeline({ data, money }: { data: WorkshopSettlement; money: Money }) {
-  const [step, setStep] = useState<DebtStep>('day');
+  // по неделям: рост долга виден сразу, дни без поставок и оплат не занимают строк
+  const [step, setStep] = useState<DebtStep>('week');
   const rows = groupDebt(data.days, step);
   const max = Math.max(1, ...rows.map((r) => r.balance));
   const adjusted = rows.some((r) => r.adjusted !== 0);
@@ -385,7 +391,13 @@ function coveredText(row: SettlementRow): string {
   return names.length > 3 ? `${names.slice(0, 2).join(', ')} и ещё ${names.length - 2}` : names.join(', ');
 }
 
+/** Сколько последних оплат видно сразу; остальные — по «Все оплаты за период». */
+const RECENT_PAYMENTS = 5;
+
 function Payments({ data, money, onEdit }: { data: WorkshopSettlement; money: Money; onEdit: ((row: SettlementRow) => void) | null }) {
+  const [all, setAll] = useState(false);
+  // новые сверху (так отдаёт сервер)
+  const shown = all ? data.rows : data.rows.slice(0, RECENT_PAYMENTS);
   return (
     <section aria-labelledby="payments-title">
       <Title id="payments-title">Оплаты</Title>
@@ -393,7 +405,7 @@ function Payments({ data, money, onEdit }: { data: WorkshopSettlement; money: Mo
         <p className="text-muted">За этот период оплат не было.</p>
       ) : (
         <ul aria-labelledby="payments-title" className="grid">
-          {data.rows.map((r) => {
+          {shown.map((r) => {
             const body = (
               <>
                 <span className="w-24 shrink-0 text-muted">{formatDateRu(r.date)}</span>
@@ -418,6 +430,11 @@ function Payments({ data, money, onEdit }: { data: WorkshopSettlement; money: Mo
             );
           })}
         </ul>
+      )}
+      {data.rows.length > RECENT_PAYMENTS && (
+        <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={`${btnSecondary} mt-3 min-h-11`}>
+          {all ? 'Только последние' : `Все оплаты за период (${data.rows.length}) ›`}
+        </button>
       )}
     </section>
   );

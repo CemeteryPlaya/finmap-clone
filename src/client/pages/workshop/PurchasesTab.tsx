@@ -18,7 +18,7 @@ import type { WorkshopOutletContext } from './WorkshopPage';
 
 const PAGE = 50;
 
-/** «Закуп» (§8): поступления материалов на готовой форме склада и последние цены с историей. */
+/** «Закуп» (§8): поступления материалов на готовой форме склада; история цен материала — по ссылке `?item=` (из «Остатков»). */
 export function PurchasesTab() {
   const { company, workshop, readOnly } = useOutletContext<WorkshopOutletContext>();
   const [limit, setLimit] = useState(PAGE);
@@ -27,7 +27,6 @@ export function PurchasesTab() {
   const counterparties = useCounterparties(company.id);
   const meta = useMeta();
   const [form, setForm] = useState<{ request: DocFormRequest; key: number } | null>(null);
-  const [history, setHistory] = useState<MaterialDto | null>(null);
   const link = useLinkedItem();
   if (!docs.data || !materials.data || !meta.data) return <Pending queries={[docs, materials, meta]} />;
   const tz = meta.data.timezone;
@@ -36,7 +35,7 @@ export function PurchasesTab() {
   // выход смены — тоже «Поступление», но не закуп
   const list = docs.data.docs.filter((d) => d.source !== 'workshop');
   // `?item=` — история материала по ссылке; архивный — тоже
-  const linked = history === null ? (materials.data.find((m) => m.itemId === link.itemId) ?? null) : null;
+  const linked = materials.data.find((m) => m.itemId === link.itemId) ?? null;
   const show = (request: DocFormRequest) => setForm({ request, key: (form?.key ?? 0) + 1 });
 
   return (
@@ -47,30 +46,6 @@ export function PurchasesTab() {
           + Закуп
         </button>
       )}
-      <section aria-labelledby="prices-title">
-        <h2 id="prices-title" className="mb-2 text-lg font-semibold">
-          Последние цены
-        </h2>
-        {materials.data.length === 0 ? (
-          <p className="text-muted">Материалов пока нет: добавьте их в закупе или во вкладке «Изделия и материалы».</p>
-        ) : (
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {materials.data
-              .filter((m) => !m.archivedAt)
-              .map((m) => (
-                <li key={m.itemId}>
-                  <button type="button" aria-haspopup="dialog" onClick={() => setHistory(m)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-field px-4 py-2 text-left hover:brightness-95 focus-visible:outline-2 focus-visible:outline-focus">
-                    <span className="min-w-0 truncate font-medium">{m.name}</span>
-                    <span className="shrink-0 text-right tabular-nums">
-                      {m.last ? `${money(unitOf(m.last))} / ${UNIT_LABELS[m.unit]}` : <span className="text-expense-strong">нет цены</span>}
-                      {m.last && <span className="block text-xs text-muted">{formatDateRu(todayInTimezone(tz, new Date(m.last.at)))}</span>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-          </ul>
-        )}
-      </section>
       <section aria-labelledby="receipts-title">
         <h2 id="receipts-title" className="mb-2 text-lg font-semibold">
           Поступления
@@ -81,12 +56,14 @@ export function PurchasesTab() {
           <ul aria-label="Поступления" className="grid">
             {list.map((d) => (
               <li key={d.id}>
-                <button type="button" aria-haspopup="dialog" onClick={() => show({ kind: 'edit', id: d.id })} className="flex min-h-14 w-full flex-wrap items-center gap-x-4 gap-y-1 border-b border-field px-2 py-2 text-left hover:bg-field/60 focus-visible:outline-2 focus-visible:outline-focus">
-                  <strong>{d.number}</strong>
-                  <span className="text-muted">{formatDateTime(d.at, tz)}</span>
-                  <span className="min-w-0 flex-1 truncate">{d.counterpartyId === null ? 'Без поставщика' : (supplier.get(d.counterpartyId) ?? '…')}</span>
-                  <span className="text-sm text-muted">{paymentLabel(d.total, d.paid, company.baseCurrency)}</span>
-                  <span className="font-semibold tabular-nums">{money(d.total)}</span>
+                {/* поставщик — первой строкой целиком: на телефоне иначе оставалось 1–3 буквы */}
+                <button type="button" aria-haspopup="dialog" onClick={() => show({ kind: 'edit', id: d.id })} className="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 border-b border-field px-2 py-2 text-left hover:bg-field/60 focus-visible:outline-2 focus-visible:outline-focus">
+                  <strong className="[overflow-wrap:anywhere]">{d.counterpartyId === null ? 'Без поставщика' : (supplier.get(d.counterpartyId) ?? '…')}</strong>
+                  <span className="font-semibold whitespace-nowrap tabular-nums">{money(d.total)}</span>
+                  <span className="text-sm text-muted">
+                    {d.number} · {formatDateTime(d.at, tz)}
+                  </span>
+                  <span className="text-right text-sm whitespace-nowrap text-muted">{paymentLabel(d.total, d.paid, company.baseCurrency)}</span>
                 </button>
               </li>
             ))}
@@ -109,7 +86,6 @@ export function PurchasesTab() {
           }}
         />
       )}
-      {history && <PriceHistory companyId={company.id} currency={company.baseCurrency} timeZone={tz} material={history} onClose={() => setHistory(null)} />}
       {linked && <PriceHistory key={`link-${linked.itemId}`} companyId={company.id} currency={company.baseCurrency} timeZone={tz} material={linked} onClose={link.close} />}
     </div>
   );

@@ -12,8 +12,11 @@ import { useMeta } from '../../lib/query';
 import { invalidateWorkshop, unitOf, useWorkshopBalance } from '../../lib/workshop';
 import type { WorkshopOutletContext } from './WorkshopPage';
 
-const th = 'px-2 py-2 text-right text-xs font-semibold text-muted';
-const td = 'px-2 py-3 text-right tabular-nums';
+// заголовки и суммы не переносятся посередине слова или числа (телефон, 390 px)
+const th = 'px-2 py-2 text-right text-xs font-semibold text-muted whitespace-nowrap max-md:px-1';
+const td = 'px-2 py-3 text-right tabular-nums whitespace-nowrap max-md:px-1';
+/** Стоимость остатков — в целых тенге, как на остальных экранах цеха; цена за единицу остаётся точной. */
+const whole = (v: number) => Math.round(v / 100) * 100;
 
 /** «Остатки» (§8): материалы — остаток, последняя цена, стоимость; продукция — пачки, полная себестоимость, цена продажи. */
 export function WorkshopBalanceTab() {
@@ -24,6 +27,10 @@ export function WorkshopBalanceTab() {
   if (!balance.data || !meta.data) return <Pending queries={[balance, meta]} />;
   const { materials, products, totals } = balance.data;
   const money = (v: number) => formatMoney(v, company.baseCurrency, MONEY_SCREEN);
+  const sum = (v: number) => money(whole(v));
+  // продукция без остатка — нули; пока полка пустая, раздела нет
+  const stocked = products.filter((p) => p.packs !== 0);
+  const cards: [string, number][] = [['Материалы, заплачено', totals.materials], ...(stocked.length > 0 ? ([['Продукция по себестоимости', totals.products], ['Продукция по цене продажи', totals.productsSale]] as [string, number][]) : [])];
   const dayOf = (at: string) => formatDateShortRu(todayInTimezone(meta.data.timezone, new Date(at)));
   const show = (kind: 'count' | 'transfer') => setForm({ kind, key: (form?.key ?? 0) + 1 });
   const close = () => {
@@ -37,16 +44,10 @@ export function WorkshopBalanceTab() {
     <div>
       <StaleNotice queries={[balance]} />
       <dl className="mb-5 grid gap-3 sm:grid-cols-3">
-        {(
-          [
-            ['Материалы, заплачено', totals.materials],
-            ['Продукция по себестоимости', totals.products],
-            ['Продукция по цене продажи', totals.productsSale],
-          ] as const
-        ).map(([label, v]) => (
+        {cards.map(([label, v]) => (
           <div key={label} className="rounded-2xl bg-field p-4">
             <dt className="text-sm text-muted">{label}</dt>
-            <dd className="text-2xl font-bold tabular-nums">{formatMoney(v, company.baseCurrency, MONEY_SCREEN_BEFORE)}</dd>
+            <dd className="text-2xl font-bold tabular-nums">{formatMoney(whole(v), company.baseCurrency, MONEY_SCREEN_BEFORE)}</dd>
           </div>
         ))}
       </dl>
@@ -63,11 +64,9 @@ export function WorkshopBalanceTab() {
         </div>
       )}
 
-      <h2 className="mb-2 text-lg font-semibold">Продукция</h2>
-      {products.length === 0 ? (
-        <p className="mb-6 text-muted">Изделий пока нет.</p>
-      ) : (
+      {stocked.length > 0 && (
         <div className="mb-6 overflow-x-auto">
+          <h2 className="mb-2 text-lg font-semibold">Продукция</h2>
           <table aria-label="Остатки продукции" className="w-full text-sm">
             <thead>
               <tr className="border-b border-field">
@@ -86,7 +85,7 @@ export function WorkshopBalanceTab() {
               </tr>
             </thead>
             <tbody>
-              {products.map((p) => (
+              {stocked.map((p) => (
                 <tr key={p.itemId} className="border-b border-field">
                   <th scope="row" className="px-2 py-3 text-left font-medium">
                     <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="product" itemId={p.itemId}>
@@ -95,8 +94,8 @@ export function WorkshopBalanceTab() {
                     {p.packNote && <span className="block text-xs font-normal text-muted">пачка {p.packNote}</span>}
                   </th>
                   <td className={td}>{formatQty(p.packs)}</td>
-                  <td className={td}>{money(p.full)}</td>
-                  <td className={td}>{money(p.sale)}</td>
+                  <td className={td}>{sum(p.full)}</td>
+                  <td className={td}>{sum(p.sale)}</td>
                 </tr>
               ))}
             </tbody>
@@ -119,7 +118,8 @@ export function WorkshopBalanceTab() {
                   Остаток
                 </th>
                 <th scope="col" className={th}>
-                  Последний закуп
+                  <span className="max-md:hidden">Последний закуп</span>
+                  <span className="md:hidden">Цена</span>
                 </th>
                 <th scope="col" className={th}>
                   Заплачено
@@ -132,18 +132,28 @@ export function WorkshopBalanceTab() {
             <tbody>
               {materials.map((m) => (
                 <tr key={m.itemId} className="border-b border-field">
-                  <th scope="row" className="px-2 py-3 text-left font-medium">
+                  <th scope="row" className="px-2 py-3 text-left font-medium hyphens-auto max-md:pl-0">
                     <ItemLink companyId={company.id} workshopId={workshop.projectId} kind="material" itemId={m.itemId}>
                       {m.name}
                     </ItemLink>
                   </th>
                   <td className={`${td} ${m.qty < 0 ? 'font-semibold text-expense-strong' : ''}`}>
                     {formatQty(m.qty)} {UNIT_LABELS[m.unit]}
-                    {m.qty < 0 && <span className="block text-xs font-normal">оформите закуп задним числом</span>}
+                    {m.qty < 0 && <span className="block text-xs font-normal whitespace-normal">оформите закуп задним числом</span>}
                   </td>
-                  <td className={td}>{m.last ? `${money(unitOf(m.last))} / ${UNIT_LABELS[m.unit]}, ${dayOf(m.last.at)}` : <span className="text-expense-strong">нет цены</span>}</td>
-                  <td className={td}>{money(m.value)}</td>
-                  <td className={`${td} max-md:hidden`}>{money(m.lastValue)}</td>
+                  <td className={td}>
+                    {m.last ? (
+                      <>
+                        {money(unitOf(m.last))} / {UNIT_LABELS[m.unit]}
+                        {/* телефон: дата — во вкладке «Закуп», иначе ячейка в три строки */}
+                        <span className="block text-xs text-muted max-md:hidden">{dayOf(m.last.at)}</span>
+                      </>
+                    ) : (
+                      <span className="text-expense-strong">нет цены</span>
+                    )}
+                  </td>
+                  <td className={td}>{sum(m.value)}</td>
+                  <td className={`${td} max-md:hidden`}>{sum(m.lastValue)}</td>
                 </tr>
               ))}
             </tbody>

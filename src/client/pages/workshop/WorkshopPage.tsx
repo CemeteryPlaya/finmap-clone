@@ -1,11 +1,10 @@
-import { useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import type { Workshop } from '../../../shared/workshop/types';
 import { Pending } from '../../components/QueryState';
-import { btnSecondary, noticeClass } from '../../components/ui';
+import { noticeClass } from '../../components/ui';
 import { WorkshopSettingsDialog } from '../../components/workshop/WorkshopSettingsDialog';
 import type { Company } from '../../lib/queries';
-import { DEFAULT_WORKSHOP_TAB, effectiveWorkshop, useWorkshops, WORKSHOP_TABS, workshopHref } from '../../lib/workshop';
+import { DEFAULT_WORKSHOP_TAB, effectiveWorkshop, useWorkshops, WORKSHOP_SETTINGS_PARAM, WORKSHOP_TABS, workshopHref } from '../../lib/workshop';
 import type { CompanyOutletContext } from '../CompanyLayout';
 
 /** Что получают подвкладки «Производства». */
@@ -32,7 +31,6 @@ export function WorkshopPage() {
   const { company } = useOutletContext<CompanyOutletContext>();
   const workshops = useWorkshops(company.id);
   const [search, setSearch] = useSearchParams();
-  const [settings, setSettings] = useState(false);
   if (!workshops.data) {
     return (
       <section key={company.id}>
@@ -65,17 +63,18 @@ export function WorkshopPage() {
     for (const key of ['shift', 'from', 'to', 'item']) next.delete(key);
     setSearch(next, { replace: true });
   };
+  // «Настройки цеха» открывает пункт меню ⚙ (`?settings=1`): нужны при настройке, а не каждую смену
+  const settings = search.get(WORKSHOP_SETTINGS_PARAM) === '1' && !readOnly;
+  const closeSettings = () => {
+    const next = new URLSearchParams(search);
+    next.delete(WORKSHOP_SETTINGS_PARAM);
+    setSearch(next, { replace: true });
+  };
 
   return (
     <section key={company.id}>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">Производство</h1>
-        {!readOnly && (
-          <button type="button" aria-haspopup="dialog" onClick={() => setSettings(true)} className={`${btnSecondary} ml-auto`}>
-            Настройки цеха
-          </button>
-        )}
-      </div>
+      {/* телефон: «Производство» уже выделено в нижней панели — заголовок только для чтения с экрана */}
+      <h1 className="mb-4 text-2xl font-bold max-md:sr-only">Производство</h1>
       <nav aria-label="Разделы производства" className="mb-4 flex gap-2 overflow-x-auto pb-1 md:flex-wrap">
         {WORKSHOP_TABS.map((t) => (
           <NavLink key={t.path} to={workshopHref(company.id, t.path, workshop.projectId)} className={(s) => `${pill(s)} shrink-0`}>
@@ -104,7 +103,7 @@ export function WorkshopPage() {
       <div key={workshop.projectId}>
         <Outlet context={{ company, workshop, workshops: workshops.data, readOnly } satisfies WorkshopOutletContext} />
       </div>
-      {settings && <WorkshopSettingsDialog company={company} workshop={workshop} onClose={() => setSettings(false)} />}
+      {settings && <WorkshopSettingsDialog company={company} workshop={workshop} onClose={closeSettings} />}
     </section>
   );
 }

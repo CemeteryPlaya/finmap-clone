@@ -13,7 +13,7 @@ import { labelDate } from '../../../shared/workshop/shift';
 import { ItemLink, linkClass } from '../../components/workshop/ItemLink';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/query';
-import { deviationText, packsText, useMaterials, useProducts, useShift, useShifts, workshopHref, workshopRequest } from '../../lib/workshop';
+import { activeRows, deviationText, packsText, releaseSummary, useMaterials, useProducts, useShift, useShifts, workshopHref, workshopRequest } from '../../lib/workshop';
 import type { WorkshopOutletContext } from './WorkshopPage';
 
 type Open =
@@ -137,18 +137,9 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
   );
   const total = (f: (r: ShiftRowDto) => number) => shift.rows.reduce((s, r) => s + f(r), 0);
   const nameOf = (id: number) => shift.rows.find((r) => r.productId === id)?.name ?? '';
-  const pay = async (m: MoveDto, method: 'kaspi' | 'cash') => {
-    if (pending) return;
-    setPending(true);
-    setError(null);
-    try {
-      await workshopRequest(company.id, `/${workshop.projectId}/payments`, 'POST', { kind: 'payment', date: today, amount: m.rest, method, who: m.who, shiftIds: [shift.id], moveId: m.id }, { money: true });
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Ошибка сервера');
-    } finally {
-      setPending(false);
-    }
-  };
+  // пустые строки (ни заявки, ни движения) — только шум; список всех изделий — в «Изделиях и материалах»
+  const rows = activeRows(shift.rows);
+  const released = shift.moves.some((m) => m.kind === 'release');
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
@@ -205,7 +196,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
       )}
       {shift.rows.length === 0 ? (
         <p className={noticeClass}>Изделий пока нет — добавьте их во вкладке «Изделия и материалы».</p>
-      ) : (
+      ) : rows.length === 0 ? null : (
         <>
           <div className="overflow-x-auto max-md:hidden">
             <table aria-label="Изделия смены" className="w-full min-w-[52rem] text-sm">
@@ -222,7 +213,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                 </tr>
               </thead>
               <tbody>
-                {shift.rows.map((r) => (
+                {rows.map((r) => (
                   <tr key={r.productId} className="border-b border-field">
                     <th scope="row" className="px-2 py-3 text-left font-semibold">
                       {product(r)}
@@ -263,7 +254,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
             </table>
           </div>
           <ul aria-label="Изделия смены" className="grid gap-3 md:hidden">
-            {shift.rows.map((r) => (
+            {rows.map((r) => (
               <li key={r.productId} className={card}>
                 <div className="flex items-baseline justify-between gap-3">
                   <strong>{product(r)}</strong>
@@ -336,10 +327,12 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
               </ul>
             </div>
           )}
-          <p className="mt-2 flex justify-between border-t border-card pt-2 font-semibold">
-            <span>Материалов списано со склада</span>
-            <span className="tabular-nums">{money(shift.batches.reduce((t, b) => t + b.materials, 0))}</span>
-          </p>
+          {shift.batches.length > 0 && (
+            <p className="mt-2 flex justify-between border-t border-card pt-2 font-semibold">
+              <span>Материалов списано со склада</span>
+              <span className="tabular-nums">{money(shift.batches.reduce((t, b) => t + b.materials, 0))}</span>
+            </p>
+          )}
         </section>
 
         <section aria-label="Выход" className={card}>
@@ -359,7 +352,7 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                       {timeOfDay(o.at, tz)} {row && !editable ? product(row) : nameOf(o.productId)}
                     </>
                   }
-                  note={b ? `из замеса ${timeOfDay(b.at, tz)}: ${batchText(b)}` : 'из всех замесов изделия'}
+                  note={b ? `из замеса ${timeOfDay(b.at, tz)}: ${batchText(b)}` : undefined}
                   value={`${formatQty(o.packs)} ${packsText(o.packs)}`}
                 />
               );
@@ -388,26 +381,17 @@ function ShiftView({ shift }: { shift: ShiftDto }) {
                 onEdit={editable ? () => editMove(m) : undefined}
                 editLabel={`Изменить: ${MOVE_TITLE[m.kind]} ${timeOfDay(m.at, tz)}`}
                 text={`${timeOfDay(m.at, tz)} ${m.kind === 'release' ? (m.who ?? MOVE_TITLE.release) : `${MOVE_TITLE[m.kind]}${m.who ? `: ${m.who}` : ''}`}`}
-                note={editable ? moveNote(m, shift, money) : moveLinks(m, shift, company.id, workshop.projectId, money)}
+                note={editable ? moveNote(m, shift, money) : m.kind === 'release' ? <ReleaseDetails move={m} money={money}>{moveLinks(m, shift, company.id, workshop.projectId, null)}</ReleaseDetails> : moveLinks(m, shift, company.id, workshop.projectId, money)}
                 value={m.kind === 'release' ? money(m.total) : ''}
-                extra={
-                  m.kind === 'release' && m.rest > 0 && !readOnly ? (
-                    <span className="flex flex-wrap gap-2">
-                      {(['cash', 'kaspi'] as const).map((k) => (
-                        <button key={k} type="button" disabled={pending} onClick={() => void pay(m, k)} className={`${btnSmall} min-h-11 bg-card!`}>
-                          Оплачено: {WORKSHOP_PAYMENT_LABELS[k]}
-                        </button>
-                      ))}
-                    </span>
-                  ) : undefined
-                }
               />
             ))}
           </ul>
-          <p className="mt-2 flex justify-between border-t border-card pt-2 font-semibold">
-            <span>Продано на</span>
-            <span className="tabular-nums">{money(shift.totals.revenue)}</span>
-          </p>
+          {released && (
+            <p className="mt-2 flex justify-between border-t border-card pt-2 font-semibold">
+              <span>Продано на</span>
+              <span className="tabular-nums">{money(shift.totals.revenue)}</span>
+            </p>
+          )}
           {shift.totals.unpaid > 0 && (
             <p className="flex flex-wrap justify-between gap-x-3 text-sm text-expense-strong">
               <span>
@@ -460,11 +444,13 @@ const returnText = (m: MoveDto) => `вернули ${formatQty(m.returnedQty ?? 
 /** Состав движения текстом — внутри кнопки «Изменить», где ссылок быть не может. */
 function moveNote(m: MoveDto, shift: ShiftDto, money: Money): string {
   if (m.kind === 'return') return `${shift.rows.find((r) => r.productId === m.productId)?.name ?? ''}: ${returnText(m)}`;
-  return [m.lines.map((l) => `${l.name} ${lineQty(l)}`).join(', '), payText(m, money)].filter(Boolean).join(' · ');
+  // отпуск — сводкой: состав виден в окне, которое открывает эта же строка
+  const lines = m.kind === 'release' ? releaseSummary(m.lines) : m.lines.map((l) => `${l.name} ${lineQty(l)}`).join(', ');
+  return [lines, payText(m, money)].filter(Boolean).join(' · ');
 }
 
-/** То же ссылками: изделие — карточка, материал внутреннего расхода — история закупа. */
-function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: number, money: Money): ReactNode {
+/** То же ссылками: изделие — карточка, материал внутреннего расхода — история закупа; без money — только состав. */
+function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: number, money: Money | null): ReactNode {
   const link = (itemId: number, name: string) => (
     <ItemLink companyId={companyId} workshopId={workshopId} kind={shift.rows.some((r) => r.productId === itemId) ? 'product' : 'material'} itemId={itemId}>
       {name}
@@ -477,7 +463,7 @@ function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: n
       </>
     );
   }
-  const pay = payText(m, money);
+  const pay = money ? payText(m, money) : '';
   return (
     <>
       {m.lines.map((l, i) => (
@@ -487,6 +473,22 @@ function moveLinks(m: MoveDto, shift: ShiftDto, companyId: number, workshopId: n
         </Fragment>
       ))}
       {pay && ` · ${pay}`}
+    </>
+  );
+}
+
+/** Отпуск закрытой смены: сводка «6 изделий, 539 пачек» и оплата; состав ссылками — по нажатию. */
+function ReleaseDetails({ move, money, children }: { move: MoveDto; money: Money; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const pay = payText(move, money);
+  return (
+    <>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="min-h-11 text-left underline decoration-dotted underline-offset-4 hover:text-ink">
+        {releaseSummary(move.lines)}
+        <span aria-hidden="true"> {open ? '▴' : '▾'}</span>
+      </button>
+      {pay && ` · ${pay}`}
+      {open && <span className="block">{children}</span>}
     </>
   );
 }
